@@ -10,8 +10,8 @@ interface PdvBridge {
   catalogXlsxConvert(bytes:Uint8Array):Promise<string>;
   catalogExport(format:'pdf'|'csv'|'xlsx'):Promise<{cancelled:boolean;format?:string;count?:number}>;
   overview(): Promise<Record<string, any>>;
-  storeProfileGet():Promise<{name:string;document:string;address:string;updated_at:string|null}>;
-  storeProfileSet(input:{name:string;document:string;address:string}):Promise<{name:string;document:string;address:string;updated_at:string}>;
+  storeProfileGet():Promise<{name:string;document:string;address:string;updated_at:string|null;pixConfig?:{type:string;key:string;name:string;city:string}|null}>;
+  storeProfileSet(input:{name:string;document:string;address:string;pixConfig?:{type:string;key:string;name:string;city:string}|null}):Promise<{name:string;document:string;address:string;updated_at:string;pixConfig?:{type:string;key:string;name:string;city:string}|null}>;
   sessionCurrent(): Promise<any>;
   sessionOpen(input: any): Promise<any>;
   sessionClose(input: any): Promise<any>;
