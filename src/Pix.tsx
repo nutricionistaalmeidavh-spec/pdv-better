@@ -1,6 +1,6 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import {QrCode,Copy,Check} from 'lucide-react';
-import bwipjs from 'bwip-js';
+import bwipjs from '@bwip-js/browser';
 import {buildPixPayload,normalizePixConfig} from '../shared/pix.mjs';
 import {isStoreProfileReady} from '../shared/first-access.mjs';
 import {money} from '../shared/domain.mjs';
