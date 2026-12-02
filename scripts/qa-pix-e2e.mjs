@@ -1,0 +1,74 @@
+// QA Pix no Electron real, com SQLite isolado e chave fictícia. Não efetua transferência.
+import assert from 'node:assert/strict';
+import { _electron as electron } from 'playwright';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {crc16} from '../shared/pix.mjs';
+const dir=mkdtempSync(join(tmpdir(),'pdv-pix-qa-'));
+let app,page;
+const api=(method,...args)=>page.evaluate(({method,args})=>window.pdv[method](...args),{method,args});
+const nav=name=>page.getByRole('navigation',{name:'Navegação principal'}).getByRole('button',{name,exact:true});
+function fields(payload){
+  const out={};for(let i=0;i<payload.length;){const tag=payload.slice(i,i+2),size=Number(payload.slice(i+2,i+4));out[tag]=payload.slice(i+4,i+4+size);i+=4+size;}return out;
+}
+try{
+  app=await electron.launch({args:['.'],env:{...process.env,PDV_TEST_SMOKE:'1',PDV_TEST_USER_DATA:dir},timeout:45000});
+  page=await app.firstWindow();
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.getByRole('heading',{name:'PDV Plus',exact:true}).waitFor({timeout:30000});
+  await page.getByRole('textbox',{name:'Nome do administrador'}).fill('Administrador Pix QA');
+  await page.locator('.auth-form input[type="password"]').nth(0).fill('SenhaPixQA2026!');
+  await page.locator('.auth-form input[type="password"]').nth(1).fill('SenhaPixQA2026!');
+  await page.getByRole('button',{name:'Criar administrador'}).click();
+  await page.getByRole('heading',{name:'Bem-vindo ao PDV Plus'}).waitFor({timeout:30000});
+  await api('storeProfileSet',{name:'Loja QA',document:'12345678901',address:'Rua Teste 100'});
+  await nav('Dispositivos e rede').click();
+  await page.getByRole('tab',{name:'Pix',exact:true}).click();
+  await page.getByRole('checkbox',{name:'Gerar QR Code Pix no caixa'}).check();
+  await page.getByRole('combobox',{name:'Tipo da chave Pix'}).selectOption('email');
+  await page.getByRole('textbox',{name:'Chave Pix',exact:true}).fill('loja@example.com');
+  await page.getByRole('textbox',{name:/Nome do beneficiário/}).fill('Loja QA');
+  await page.getByRole('textbox',{name:/Cidade/}).fill('Ribeirão Preto');
+  page.once('dialog',dialog=>dialog.accept());
+  await page.getByRole('button',{name:'Salvar Pix'}).click();
+  await page.getByRole('status').filter({hasText:'Configuração Pix salva'}).waitFor({timeout:15000});
+  assert.equal((await api('storeProfileGet')).pixConfig.key,'loja@example.com');
+  await api('save','products',{name:'Produto Pix QA',code:'PIX-QA-01',unit:'UN',sale_price_cents:'25,00',stock_milli:'3'});
+  await api('sessionOpen',{openingCashCents:0});
+  await nav('Frente de caixa').click();
+  const search=page.getByRole('textbox',{name:'Pesquisar ou ler código de barras'});
+  await search.fill('PIX-QA-01');await search.press('Enter');
+  await page.locator('.cashier-item').filter({hasText:'Produto Pix QA'}).waitFor();
+  await page.locator('.cashier-payment-panel').getByRole('button',{name:/Receber pagamento/}).click();
+  const dlg=page.getByRole('dialog',{name:'Receber venda'});
+  await dlg.getByRole('combobox',{name:'Forma de pagamento 1'}).selectOption('pix');
+  await dlg.getByRole('textbox',{name:'Valor de pagamento 1'}).fill('25,00');
+  const img=dlg.getByRole('img',{name:'QR Code Pix para pagamento'});
+  await img.waitFor({timeout:15000});
+  await page.waitForFunction(()=>{const image=document.querySelector('img[alt="QR Code Pix para pagamento"]');return image?.complete&&image.naturalWidth>0;});
+  const code=dlg.getByRole('textbox',{name:'Pix Copia e Cola'});
+  const payload=await code.inputValue();const data=fields(payload);
+  assert.equal(data['54'],'25.00');assert.equal(fields(data['26'])['01'],'loja@example.com');
+  assert.equal(data['63'],crc16(payload.slice(0,-4)));
+  assert.equal((await api('salesList')).length,0,'Gerar QR não registra venda');
+  const training=dlg.getByRole('checkbox',{name:/Venda de treinamento/});
+  await training.check();await img.waitFor({state:'hidden'});await training.uncheck();
+  await img.waitFor();
+  await dlg.getByRole('button',{name:/Dividir pagamento/}).click();
+  await dlg.getByRole('combobox',{name:'Forma de pagamento 2'}).selectOption('cash');
+  await dlg.getByRole('textbox',{name:'Valor de pagamento 1'}).fill('15,00');
+  await dlg.getByRole('textbox',{name:'Valor de pagamento 2'}).fill('10,00');
+  await img.waitFor();
+  assert.equal(fields(await code.inputValue())['54'],'15.00');
+  assert.equal((await api('salesList')).length,0);
+  await dlg.getByRole('button',{name:'Confirmar e concluir venda'}).click();
+  await page.getByRole('dialog',{name:'Comprovante não fiscal da venda'}).waitFor({timeout:20000});
+  const sales=await api('salesList');assert.equal(sales.length,1);
+  assert.equal((await api('saleGet',sales[0].id)).total_cents,2500);
+  assert.deepEqual(errors,[]);
+  console.log('QA_PIX_OK: configuração, QR renderizado, BR Code, pagamento misto, treinamento e confirmação manual.');
+}finally{
+  await app?.close().catch(()=>{});
+  rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:150});
+}

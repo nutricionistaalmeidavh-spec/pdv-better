@@ -58,7 +58,7 @@ export function FirstAccess({userId,databaseReady,productsCount,cashOpen,startSi
     ev.preventDefault();if(!api||busy)return;
     setBusy(true);setError('');
     try{
-      const saved=await api.storeProfileSet(form);
+      const saved=await api.storeProfileSet({name:form.name,document:form.document,address:form.address});
       setProfile(saved);setForm(saved);setModal('checklist');
     }catch(err){setError(errorText(err));}
     finally{setBusy(false);}

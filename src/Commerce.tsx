@@ -8,6 +8,8 @@ import { suggestCashierPaymentAmount } from '../shared/cashier.mjs';
 import { paymentMethods, cashMovementKinds, inventoryKinds, financeTypes, commerceLabels } from '../shared/contract.mjs';
 import {normalizePayments} from '../shared/commerce.mjs';
 import { SaleReceipt } from './Receipt';
+import {PixPayment} from './Pix';
+import {pixPaymentCents} from '../shared/pix.mjs';
 import {FinanceP2Panel} from './FinanceP2';
 import { buildLabeledSaleItems } from '../shared/batch-label.mjs';
 type R=Record<string,any>;
@@ -108,6 +110,16 @@ export function PaymentModal({cart,products,customers,role,onClose,onDone,onCust
   const [pending,setPending]=useState(false);
   const [error,setError]=useState('');
   const [operationKey]=useState(()=>crypto.randomUUID());
+  const [pixConfig,setPixConfig]=useState<{type:string;key:string;name:string;city:string}|null>(null);
+  const [pixLoading,setPixLoading]=useState(true);
+  const [pixError,setPixError]=useState('');
+  useEffect(()=>{
+    let active=true;
+    if(!window.pdv){setPixLoading(false);return;}
+    window.pdv.storeProfileGet().then(profile=>{if(active)setPixConfig(profile.pixConfig||null);})
+      .catch(e=>{if(active)setPixError(errorMessage(e));}).finally(()=>{if(active)setPixLoading(false);});
+    return ()=>{active=false;};
+  },[]);
   const [quote,setQuote]=useState<R|null>(null);
   const [quoteError,setQuoteError]=useState('');
   const [batches,setBatches]=useState<R[]>([]);
@@ -297,6 +309,9 @@ export function PaymentModal({cart,products,customers,role,onClose,onDone,onCust
             {payment.canSubmit?'Valores conferidos. Confirme o recebimento externo antes de concluir.':
               payment.remainingCents>0?'Faltam '+money(payment.remainingCents)+' para concluir. '+payment.error:payment.error}
           </p>
+          {!training&&payments.some(p=>p.method==='pix')&&<PixPayment config={pixConfig} loading={pixLoading} error={pixError}
+            amountCents={quote&&!discountError&&!quoteError&&!assignmentError?pixPaymentCents(total,payments,training):0}
+            txid={operationKey.replace(/-/g,'').slice(0,25)}/>}
           {training&&<p role="status" className="commerce-warning">SIMULAÇÃO: nenhuma cobrança será registrada no caixa, nenhum estoque será baixado e nenhum fiado será lançado.</p>}
           <p className="commerce-warning">Pix e cartão são registrados manualmente. Confirme o recebimento no aplicativo do banco ou na maquininha antes de concluir. Este comprovante não é fiscal.</p>
         </div>
