@@ -68,7 +68,7 @@ export function PixPayment({amountCents,config,loading,error:loadError,txid}:{am
     if(!config||amountCents<=0)return {payload:'',image:'',error:''};
     try{
       const payload=buildPixPayload(config,amountCents,txid);
-      const svg=bwipjs.toSVG({bcid:'qrcode',text:payload,scale:4,padding:16,backgroundcolor:'FFFFFF',eclevel:'M'});
+      const svg=bwipjs.toSVG({bcid:'qrcode',text:payload,scale:4,padding:16,backgroundcolor:'FFFFFF'});
       return {payload,image:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg),error:''};
     }catch(e){return {payload:'',image:'',error:errorText(e)};}
   },[config,amountCents,txid]);
