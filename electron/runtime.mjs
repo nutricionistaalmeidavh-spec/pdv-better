@@ -11,7 +11,7 @@ export function localAddresses(){
     for(const x of list||[])if(x.family==='IPv4'&&!x.internal && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(x.address))found.push(x.address);
   return [...new Set(found)];
 }
-export async function createRuntime({store,folder,safeStorage}){
+export async function createRuntime({store,folder,safeStorage,registrationCheck}){
   const filename=join(folder,'lan-settings.json');
   const terminalFile=join(folder,'terminal-id.txt');
   let terminalId;
@@ -30,7 +30,7 @@ export async function createRuntime({store,folder,safeStorage}){
     await closeServer();
     const nextToken=randomBytes(32).toString('hex');
     const encrypted=encrypt(nextToken);
-    const next=await startLanServer({host:'0.0.0.0',port,token:nextToken,store});
+    const next=await startLanServer({host:'0.0.0.0',port,token:nextToken,store,registrationCheck});
     try{save({mode:'host',port:next.port,secret:encrypted});}
     catch(error){await next.close();throw error;}
     mode='host';server=next;token=nextToken;url='';startError='';
@@ -93,7 +93,7 @@ export async function createRuntime({store,folder,safeStorage}){
       const config=JSON.parse(readFileSync(filename,'utf8'));
       if(config.mode==='host'){
         const key=validateToken(decrypt(config.secret));
-        server=await startLanServer({host:'0.0.0.0',port:config.port,token:key,store});
+        server=await startLanServer({host:'0.0.0.0',port:config.port,token:key,store,registrationCheck});
         mode='host';token=key;
       }else if(config.mode==='client'){
         const key=validateToken(decrypt(config.secret));

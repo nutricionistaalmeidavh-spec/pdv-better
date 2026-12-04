@@ -79,3 +79,9 @@ contextBridge.exposeInMainWorld('pdv', Object.freeze({
   backupCreate: () => ipcRenderer.invoke(apiChannels.backupCreate),
   backupRestore: () => ipcRenderer.invoke(apiChannels.backupRestore)
 }));
+
+contextBridge.exposeInMainWorld('pdvRegistration', Object.freeze({
+  status: () => ipcRenderer.invoke('pdv-plus:registration:status'),
+  request: input => ipcRenderer.invoke('pdv-plus:registration:request',input),
+  confirm: input => ipcRenderer.invoke('pdv-plus:registration:confirm',input)
+}));

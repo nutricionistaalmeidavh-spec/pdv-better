@@ -1,5 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import { RegistrationGate } from './RegistrationGate';
 import { AuthGate } from './AuthGate';
 import './styles.css';
 import './glass.css';
@@ -9,4 +10,4 @@ import './cashier.css';
 import './guided-tour.css';
 import './first-access.css';
 import './pdv-super.css';
-createRoot(document.getElementById('root')!).render(<AuthGate />);
+createRoot(document.getElementById('root')!).render(<RegistrationGate><AuthGate /></RegistrationGate>);
