@@ -44,7 +44,7 @@ test('migração v11 para v12 mantém produtos existentes e backup SQLite inclui
     store=openCatalog(file);
     assert.equal(store.list('products')[0].id,p.id);
     store.save('products',{...store.list('products')[0],image_data:jpeg});
-    assert.equal(CONTRACT_VERSION,12);
+    assert.ok(CONTRACT_VERSION>=12);
     assert.equal(entities.products.fields.some(f=>f.key==='image_data'),true);
     await store.backupTo(backup);
     store.close();

@@ -1,5 +1,5 @@
 // Modelo canônico de entidades: formulário, validação, SQLite e lista usam este arquivo.
-export const CONTRACT_VERSION = 12;
+export const CONTRACT_VERSION = 13;
 export const roleNames = Object.freeze(['Caixa','Gerente','Administrador']);
 export const entityOrder = ['products', 'categories', 'customers', 'suppliers', 'operators'];
 export const entities = {
@@ -68,6 +68,10 @@ export const reportFields = Object.freeze([
   {key:'sales_count',label:'Vendas concluídas',type:'count'},
   {key:'sales_total_cents',label:'Faturamento de vendas',type:'money'},
   {key:'discounts_cents',label:'Descontos concedidos',type:'money'},
+  {key:'fee_total_cents',label:'Taxas e juros registrados',type:'money'},
+  {key:'fee_passed_cents',label:'Taxas repassadas ao cliente',type:'money'},
+  {key:'fee_absorbed_cents',label:'Taxas não repassadas',type:'money'},
+  {key:'net_revenue_cents',label:'Receita estimada após taxas',type:'money'},
   {key:'cash_cents',label:'Dinheiro em vendas',type:'money'},
   {key:'pix_cents',label:'Pix informado',type:'money'},
   {key:'card_cents',label:'Cartão legado informado',type:'money'},

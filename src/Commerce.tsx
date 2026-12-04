@@ -1,4 +1,4 @@
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import { Plus,Check,AlertTriangle,ShoppingCart,Package,Wallet,ClipboardList,RotateCcw,Receipt,ArrowDownToLine,ArrowUpFromLine } from 'lucide-react';
 import { money,parseFixed } from '../shared/domain.mjs';
 import { reportRows } from '../shared/report.mjs';
@@ -103,6 +103,9 @@ export function PaymentModal({cart,products,customers,role,onClose,onDone,onCust
   const [customerBusy,setCustomerBusy]=useState(false);
   const [payments,setPayments]=useState<Array<{method:string;amount:string}>>([{method:initialMethod,amount:'0,00'}]);
   const [initialAmountFilled,setInitialAmountFilled]=useState(false);
+  const previousQuotedTotal=useRef<number|null>(null);
+  const [feePresets,setFeePresets]=useState<SaleFeePreset[]>([]);
+  const [selectedFees,setSelectedFees]=useState<Array<{id:string;passed:boolean}>>([]);
   const [itemMethods,setItemMethods]=useState<Record<string,string>>({});
   const [splitByQuantity,setSplitByQuantity]=useState(false);
   const [splitQuantities,setSplitQuantities]=useState<Record<string,string>>({});
@@ -116,7 +119,7 @@ export function PaymentModal({cart,products,customers,role,onClose,onDone,onCust
   useEffect(()=>{
     let active=true;
     if(!window.pdv){setPixLoading(false);return;}
-    window.pdv.storeProfileGet().then(profile=>{if(active)setPixConfig(profile.pixConfig||null);})
+    window.pdv.storeProfileGet().then(profile=>{if(active){setPixConfig(profile.pixConfig||null);setFeePresets(profile.feePresets||[]);}})
       .catch(e=>{if(active)setPixError(errorMessage(e));}).finally(()=>{if(active)setPixLoading(false);});
     return ()=>{active=false;};
   },[]);
@@ -138,16 +141,24 @@ export function PaymentModal({cart,products,customers,role,onClose,onDone,onCust
   useEffect(()=>{let mounted=true;
     if(discountError){setQuote(null);setQuoteError(discountError);return ()=>{mounted=false;};}
     setQuote(null);setQuoteError('');
-    window.pdv?.quoteSale({items:buildLabeledSaleItems(cart,selectedBatches),discountCents})
+    window.pdv?.quoteSale({items:buildLabeledSaleItems(cart,selectedBatches),discountCents,fees:selectedFees})
       .then(result=>{if(mounted){setQuote(result);setQuoteError('');}})
       .catch(err=>{if(mounted){setQuoteError(errorMessage(err));setQuote(null);}});
     return ()=>{mounted=false;};
-  },[cart,discountCents,discountError,selectedBatches]);
+  },[cart,discountCents,discountError,selectedBatches,selectedFees]);
   total=quote?.total_cents??total;
   // Apenas sugere o valor após a cotação real (promoções/FEFO). Nunca confirma cobrança.
   useEffect(()=>{
-    if(!quote||initialAmountFilled)return;
-    setPayments(rows=>rows.map((row,i)=>i===0?{...row,amount:suggestCashierPaymentAmount(row.amount,quote.total_cents)}:row));
+    if(!quote)return;
+    const previous=previousQuotedTotal.current;
+    previousQuotedTotal.current=quote.total_cents;
+    setPayments(rows=>{
+      if(!initialAmountFilled)return rows.map((row,i)=>i===0?{...row,amount:suggestCashierPaymentAmount(row.amount,quote.total_cents)}:row);
+      if(rows.length===1&&previous!==null&&previous!==quote.total_cents){
+        try{if(parseFixed(rows[0].amount,2,'Pagamento')===previous)return [{...rows[0],amount:(quote.total_cents/100).toFixed(2).replace('.',',')}];}catch{}
+      }
+      return rows;
+    });
     setInitialAmountFilled(true);
   },[quote?.total_cents,initialAmountFilled]);
   useEffect(()=>{
@@ -157,6 +168,7 @@ export function PaymentModal({cart,products,customers,role,onClose,onDone,onCust
     window.addEventListener('keydown',onKey);
     return ()=>window.removeEventListener('keydown',onKey);
   },[pending,onClose]);
+  const feeQuoteReady=!!quote&&(quote.fees||[]).length===selectedFees.length&&selectedFees.every(f=>(quote.fees||[]).some((q:R)=>q.id===f.id&&q.passed===f.passed));
   const payment=paymentPreview(total,payments);
   const selectedAssignments=Object.values(itemMethods).filter(Boolean).length;
   const explicitItems=quote?.lines||[];
@@ -176,10 +188,10 @@ export function PaymentModal({cart,products,customers,role,onClose,onDone,onCust
         })).filter(x=>x.quantityMilli>0);
         if(quantities.reduce((sum,x)=>sum+x.quantityMilli,0)!==lineQty)
           throw new Error('Distribua toda a quantidade de '+(cart.find(x=>x.id===line.product_id)?.name||'cada produto')+' entre os meios de pagamento.');
-        let balance=line.net_cents;
+        let balance=line.payment_net_cents??line.net_cents;
         for(let i=0;i<quantities.length;i++){
           const qty=quantities[i];
-          const cents=i===quantities.length-1?balance:Math.round(line.net_cents*qty.quantityMilli/lineQty);
+          const cents=i===quantities.length-1?balance:Math.round((line.payment_net_cents??line.net_cents)*qty.quantityMilli/lineQty);
           balance-=cents;
           if(cents<=0)throw new Error('A divisão gera uma parcela sem valor. Ajuste as quantidades.');
           splitAssignments.push({productId:line.product_id,method:qty.method,quantityMilli:qty.quantityMilli,amountCents:cents});
@@ -213,16 +225,17 @@ export function PaymentModal({cart,products,customers,role,onClose,onDone,onCust
   const updatePayment=(i:number,key:string,value:string)=>setPayments(rows=>rows.map((r,index)=>i===index?{...r,[key]:value}:r));
   const send=async(ev:React.FormEvent)=>{
     ev.preventDefault();if(pending || customerBusy || !window.pdv)return;
-    if(discountError || quoteError || assignmentError || !quote || !payment.canSubmit){setError(discountError || quoteError || assignmentError || payment.error || 'Aguarde a cotação e confira os pagamentos.');return;}
+    if(discountError || quoteError || assignmentError || !feeQuoteReady || !quote || !payment.canSubmit){setError(discountError || quoteError || assignmentError || payment.error || 'Aguarde a cotação e confira os pagamentos.');return;}
     setPending(true);setError('');
     try{
       const result=await window.pdv.checkout({
         key:operationKey,
         items:buildLabeledSaleItems(cart,selectedBatches),
         customerId:customerId||null,discountCents,training,
+        fees:(quote.fees||[]).map((f:R)=>({id:f.id,passed:f.passed,expectedCents:f.amount_cents})),
         payments:payments.map(p=>({method:p.method,amountCents:parseFixed(p.amount,2,'Pagamento')})),
         ...(splitByQuantity?{itemPayments:splitAssignments}:fullAssignment?{itemPayments:explicitItems.map((line:R)=>({
-          productId:line.product_id,method:itemMethods[line.product_id],amountCents:line.net_cents
+          productId:line.product_id,method:itemMethods[line.product_id],amountCents:line.payment_net_cents??line.net_cents
         }))}:{})
       });
       onDone(result);
@@ -237,12 +250,25 @@ export function PaymentModal({cart,products,customers,role,onClose,onDone,onCust
           <label className="form-field"><span>Subtotal</span><input value={money(subtotal)} readOnly/></label>
           <label className="form-field"><span>Desconto em reais</span><input autoFocus={initialFocus==='discount'} value={discount} inputMode="decimal" onChange={e=>setDiscount(e.target.value)}/></label>
           <label className="form-field"><span>Promoções automáticas</span><input value={money(quote?.promotion_discount_cents??0)} readOnly/></label>
-          <label className="form-field"><span>Total com desconto</span><input value={money(total)} readOnly/></label>
+          <label className="form-field"><span>Total com desconto</span><input value={money(quote?.base_cents??total)} readOnly/></label>
           {role!=='Caixa'&&<label className="form-field">
             <span>Venda de treinamento — simulação sem estoque, caixa ou faturamento</span>
             <input type="checkbox" checked={training} onChange={e=>setTraining(e.target.checked)}/>
           </label>}
           <label className="form-field"><span>Cliente (obrigatório para fiado)</span><select autoFocus={initialFocus==='customer'} value={customerId} onChange={e=>setCustomerId(e.target.value)}><option value="">Consumidor não identificado</option>{[...customers,...extraCustomers.filter(r=>!customers.some(item=>item.id===r.id))].map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
+        </div>
+        <div className="payment-inputs"><h3>Taxas e juros (opcional)</h3>
+          <p>Vincule as taxas cadastradas. Repassar aumenta o total do cliente; somente registrar mantém o valor da venda.</p>
+          {!feePresets.length&&<p>Nenhuma taxa cadastrada. Acesse Configurações → Taxas e juros.</p>}
+          {feePresets.map(f=>{const selection=selectedFees.find(x=>x.id===f.id);const calculated=quote?.fees?.find((q:R)=>q.id===f.id);return <div className="settings-info" key={f.id}>
+            <label><input type="checkbox" checked={!!selection} disabled={pending} onChange={e=>setSelectedFees(old=>e.target.checked?[...old,{id:f.id,passed:true}]:old.filter(x=>x.id!==f.id))}/> {f.name} — {(f.rateBps/100).toLocaleString('pt-BR')}% + {money(f.fixedCents)}</label>
+            {selection&&<label className="form-field">Aplicação de {f.name}<select disabled={pending} value={selection.passed?'passed':'record'} onChange={e=>setSelectedFees(old=>old.map(x=>x.id===f.id?{...x,passed:e.target.value==='passed'}:x))}>
+              <option value="passed">Repassar ao cliente</option><option value="record">Somente registrar nos relatórios</option>
+            </select></label>}
+            {selection&&calculated&&<strong>{money(calculated.amount_cents)}</strong>}
+          </div>;})}
+          {selectedFees.length>0&&!feeQuoteReady&&<p role="status">Recalculando taxas e total…</p>}
+          {selectedFees.length>0&&feeQuoteReady&&<div className="payment-summary"><div><small>Taxas repassadas</small><strong>{money(quote?.fee_passed_cents||0)}</strong></div><div><small>Taxas não repassadas</small><strong>{money((quote?.fee_total_cents||0)-(quote?.fee_passed_cents||0))}</strong></div><div><small>Total final do cliente</small><strong>{money(total)}</strong></div></div>}
         </div>
         <div className="payment-inputs"><h3>Cadastro rápido de cliente</h3>
           <p>Não encontrou o cliente? Cadastre sem perder o carrinho nem os valores informados.</p>
@@ -271,14 +297,14 @@ export function PaymentModal({cart,products,customers,role,onClose,onDone,onCust
             ?'Informe as quantidades de cada produto por meio. O total das quantidades deve ser exato e os valores devem conciliar com cada pagamento.'
             :'Atribua um meio por produto. Para distribuir unidades do mesmo produto em meios diferentes, ative a divisão por quantidade.'}</p>
           {splitByQuantity?explicitItems.map((line:R)=><div key={line.product_id} className="form-grid">
-            <strong>{cart.find(x=>x.id===line.product_id)?.name||'Produto'} — {(cart.find(x=>x.id===line.product_id)?.quantityMilli||0)/1000} unidades/kg — {money(line.net_cents)}</strong>
+            <strong>{cart.find(x=>x.id===line.product_id)?.name||'Produto'} — {(cart.find(x=>x.id===line.product_id)?.quantityMilli||0)/1000} unidades/kg — {money(line.payment_net_cents??line.net_cents)}</strong>
             {payments.map(p=><label key={p.method} className="form-field">Quantidade em {methodLabel(p.method)}
               <input inputMode="decimal" placeholder="0,000" aria-label={'Quantidade de '+line.product_id+' em '+p.method}
                 value={splitQuantities[line.product_id+':'+p.method]||''}
                 onChange={e=>setSplitQuantities(current=>({...current,[line.product_id+':'+p.method]:e.target.value}))}/>
             </label>)}
           </div>):explicitItems.map((line:R)=><label key={line.product_id} className="form-field">
-            {cart.find(row=>row.id===line.product_id)?.name||'Produto'} — líquido {money(line.net_cents)}
+            {cart.find(row=>row.id===line.product_id)?.name||'Produto'} — total a atribuir {money(line.payment_net_cents??line.net_cents)}
             <select aria-label={'Forma de pagamento do produto '+(cart.find(row=>row.id===line.product_id)?.name||line.product_id)}
               value={itemMethods[line.product_id]||''}
               onChange={e=>setItemMethods(old=>({...old,[line.product_id]:e.target.value}))}>
@@ -310,13 +336,13 @@ export function PaymentModal({cart,products,customers,role,onClose,onDone,onCust
               payment.remainingCents>0?'Faltam '+money(payment.remainingCents)+' para concluir. '+payment.error:payment.error}
           </p>
           {!training&&payments.some(p=>p.method==='pix')&&<PixPayment config={pixConfig} loading={pixLoading} error={pixError}
-            amountCents={quote&&!discountError&&!quoteError&&!assignmentError?pixPaymentCents(total,payments,training):0}
+            amountCents={feeQuoteReady&&quote&&!discountError&&!quoteError&&!assignmentError?pixPaymentCents(total,payments,training):0}
             txid={operationKey.replace(/-/g,'').slice(0,25)}/>}
           {training&&<p role="status" className="commerce-warning">SIMULAÇÃO: nenhuma cobrança será registrada no caixa, nenhum estoque será baixado e nenhum fiado será lançado.</p>}
           <p className="commerce-warning">Pix e cartão são registrados manualmente. Confirme o recebimento no aplicativo do banco ou na maquininha antes de concluir. Este comprovante não é fiscal.</p>
         </div>
         {error && <div className="form-error" role="alert">{error}</div>}
-        <footer className="dialog-footer"><button className="secondary" type="button" disabled={pending} onClick={onClose}>Cancelar</button><button className="primary" disabled={pending||customerBusy||!cart.length||total<=0||!!discountError||!!quoteError||!!assignmentError||!quote||!payment.canSubmit} type="submit">{pending?'Registrando…':training?'Registrar simulação sem movimento real':'Confirmar e concluir venda'}<Check size={17}/></button></footer>
+        <footer className="dialog-footer"><button className="secondary" type="button" disabled={pending} onClick={onClose}>Cancelar</button><button className="primary" disabled={pending||customerBusy||!cart.length||total<=0||!!discountError||!!quoteError||!!assignmentError||!feeQuoteReady||!quote||!payment.canSubmit} type="submit">{pending?'Registrando…':training?'Registrar simulação sem movimento real':'Confirmar e concluir venda'}<Check size={17}/></button></footer>
       </form>
     </section>
   </div>;
@@ -531,7 +557,7 @@ export function CommerceView({view,onDataChanged,role}:{view:string;onDataChange
       </div>
       {session&&<div className="panel commerce-section commerce-wide"><h2>Histórico do turno</h2><div className="commerce-table"><table><thead><tr><th>Data</th><th>Operação</th><th>Valor</th><th>Motivo</th></tr></thead><tbody>{session.movements?.map((m:R)=><tr key={m.id}><td>{pretty(m.created_at)}</td><td>{m.kind}</td><td>{money(m.delta_cents)}</td><td>{m.note}</td></tr>)}</tbody></table>{!session.movements?.length&&<p className="commerce-empty">Nenhuma movimentação neste turno.</p>}</div></div>}
     </div>}
-    {view==='sales'&&<div className="panel commerce-section"><h2>Histórico de vendas</h2><p>O cancelamento só é permitido no mesmo turno aberto e atualiza os movimentos locais. Estornos de Pix/cartão devem ser realizados externamente.</p><div className="commerce-table"><table><thead><tr><th>Data</th><th>Venda</th><th>Cliente</th><th>Total</th><th>Situação</th><th>Ação</th></tr></thead><tbody>{sales.map(s=><tr key={s.id}><td>{pretty(s.created_at)}</td><td title={s.id}>{s.id.slice(0,8)}</td><td>{s.customer_id?.slice(0,8)||'Consumidor final'}</td><td>{money(s.total_cents)}</td><td>{s.is_training?'TREINAMENTO — '+statusText[s.status]:statusText[s.status]}</td><td><button className="secondary" type="button" disabled={busy} onClick={async()=>{try{setReceipt(await api!.saleGet(s.id));setError('');}catch(err){setError(errorMessage(err));}}}>Comprovante</button> {s.status==='completed'&&<button disabled={busy||session?.id!==s.session_id} className="secondary button-danger" onClick={()=>{
+    {view==='sales'&&<div className="panel commerce-section"><h2>Histórico de vendas</h2><p>O cancelamento só é permitido no mesmo turno aberto e atualiza os movimentos locais. Estornos de Pix/cartão devem ser realizados externamente.</p><div className="commerce-table"><table><thead><tr><th>Data</th><th>Venda</th><th>Cliente</th><th>Total</th><th>Taxas</th><th>Situação</th><th>Ação</th></tr></thead><tbody>{sales.map(s=><tr key={s.id}><td>{pretty(s.created_at)}</td><td title={s.id}>{s.id.slice(0,8)}</td><td>{s.customer_id?.slice(0,8)||'Consumidor final'}</td><td>{money(s.total_cents)}</td><td title={'Repassadas: '+money(s.fee_passed_cents||0)}>{money(s.fee_total_cents||0)}</td><td>{s.is_training?'TREINAMENTO — '+statusText[s.status]:statusText[s.status]}</td><td><button className="secondary" type="button" disabled={busy} onClick={async()=>{try{setReceipt(await api!.saleGet(s.id));setError('');}catch(err){setError(errorMessage(err));}}}>Comprovante</button> {s.status==='completed'&&<button disabled={busy||session?.id!==s.session_id} className="secondary button-danger" onClick={()=>{
             if(window.confirm('Cancelar venda? Estoque e registros locais serão revertidos. Pix e cartão exigem reembolso externo manual.')) void action(()=>api!.salesCancel(s.id),'Venda cancelada e estoque restaurado.',true);
           }}>Cancelar venda</button>}</td></tr>)}</tbody></table>{salesTotal===0&&<p className="commerce-empty">Nenhuma venda foi realizada ainda.</p>}</div>
       {salesTotal>75&&<div className="pagination">

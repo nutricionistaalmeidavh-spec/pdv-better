@@ -1,5 +1,6 @@
 import { paymentMethods, financeTypes, cashMovementKinds, inventoryKinds } from './contract.mjs';
 import { parseFixed, lineTotalCents } from './domain.mjs';
+import {normalizeFeeSelections} from './sale-fees.mjs';
 export const methodIds = Object.freeze(paymentMethods.map(x => x.id));
 export const assertCents = (value,label='Valor') => {
   const n = parseFixed(value, 2, label);
@@ -68,7 +69,7 @@ export function validateSaleInput(input) {
   if(normalizedItemPayments?.some(x=>x.amountCents<=0))throw new Error('Pagamento por produto deve ser positivo.');
   const customerId=input.customerId || null;
   if(customerId!==null && (typeof customerId!=='string'||customerId.length>64)) throw new Error('Cliente inválido.');
-  return {key,items,discountCents,customerId,payments:input.payments,itemPayments:normalizedItemPayments,training};
+  return {key,items,discountCents,customerId,payments:input.payments,itemPayments:normalizedItemPayments,training,fees:normalizeFeeSelections(input.fees)};
 }
 export function inventoryDelta(kind,quantityMilli) {
   assertChoice(kind,inventoryKinds,'Movimento de estoque');
