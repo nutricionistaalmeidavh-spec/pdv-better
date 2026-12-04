@@ -103,6 +103,8 @@ export function FinanceP2Panel({entries,onChanged,pageLabel}:{entries:R[];onChan
        <div className="stat"><span>Receita das vendas</span><strong>{money(overview.margin.revenue_cents)}</strong></div>
        <div className="stat"><span>Custo histórico das vendas</span><strong>{money(overview.margin.cost_cents)}</strong></div>
        <div className="stat"><span>Margem bruta estimada</span><strong>{money(overview.margin.gross_margin_cents)}</strong></div>
+       <div className="stat"><span>Taxas e juros registrados</span><strong>{money(overview.margin.fee_total_cents||0)}</strong></div>
+       <div className="stat"><span>Margem estimada após taxas</span><strong>{money(overview.margin.net_margin_cents??overview.margin.gross_margin_cents)}</strong></div>
      </div>}
      {!!overview?.margin?.missing_cost_lines&&<p role="status" className="commerce-warning">
        {overview.margin.missing_cost_lines} linha(s) de venda sem custo histórico informado. A margem pode estar superestimada.

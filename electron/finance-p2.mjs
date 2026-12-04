@@ -96,27 +96,28 @@ export function createFinanceP2(db){
     category:e.category||'Sem categoria',description:e.description,
     amount_cents:remaining,source:'forecast',method:'previsto'});
   }
-  const marginRows=many(`SELECT s.id,s.total_cents,s.created_at,
+  const marginRows=many(`SELECT s.id,s.total_cents,s.fee_total_cents,s.created_at,
     i.unit_cost_cents,i.quantity_milli
     FROM sales s JOIN sale_items i ON i.sale_id=s.id
     WHERE s.status='completed' AND s.is_training=0`);
-  const marginSaleIds=new Set(),saleRevenue=new Map();
+  const marginSaleIds=new Set(),saleRevenue=new Map(),saleFees=new Map();
   let cost=0,missing=0;
   for(const item of marginRows)if(within(item.created_at.slice(0,10))){
-   marginSaleIds.add(item.id);saleRevenue.set(item.id,item.total_cents);
+   marginSaleIds.add(item.id);saleRevenue.set(item.id,item.total_cents);saleFees.set(item.id,item.fee_total_cents);
    cost+=Math.round(item.unit_cost_cents*item.quantity_milli/1000);
    if(item.unit_cost_cents===0)missing++;
   }
   const revenue=[...saleRevenue.values()].reduce((sum,n)=>sum+n,0);
+  const fees=[...saleFees.values()].reduce((sum,n)=>sum+n,0);
   const result={from,to,realized_in_cents:realizedIn,realized_out_cents:realizedOut,
    realized_net_cents:realizedIn-realizedOut,
    forecast_in_cents:forecasts.filter(x=>x.kind==='entrada').reduce((sum,x)=>sum+x.amount_cents,0),
    forecast_out_cents:forecasts.filter(x=>x.kind==='saida').reduce((sum,x)=>sum+x.amount_cents,0),
    timeline,forecasts,margin:{
-    revenue_cents:revenue,cost_cents:cost,gross_margin_cents:revenue-cost,
+    revenue_cents:revenue,cost_cents:cost,gross_margin_cents:revenue-cost,fee_total_cents:fees,net_revenue_cents:revenue-fees,net_margin_cents:revenue-cost-fees,
     missing_cost_lines:missing,sales_count:marginSaleIds.size
    }};
-  for(const n of [result.realized_in_cents,result.realized_out_cents,result.forecast_in_cents,result.forecast_out_cents,cost,revenue])
+  for(const n of [result.realized_in_cents,result.realized_out_cents,result.forecast_in_cents,result.forecast_out_cents,cost,revenue,fees])
    if(!Number.isSafeInteger(n)||n<0)throw new Error('Soma financeira excede limite.');
   return result;
  }

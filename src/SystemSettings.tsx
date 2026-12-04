@@ -1,6 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {PixSettings} from './Pix';
-import {QrCode} from 'lucide-react';
+import {FeeSettings} from './SaleFees';
+import {QrCode,Percent} from 'lucide-react';
 import { Server,MonitorSmartphone,WifiOff,Printer,Scale,DatabaseBackup,ShieldAlert,RefreshCcw,Copy,Check,Settings2,Download,RotateCw } from 'lucide-react';
 type Any=Record<string,any>;
 const errText=(e:any)=>String(e?.message||e||'Operação indisponível').replace(/^Error invoking remote method.*?: Error: /,'');
@@ -18,7 +19,7 @@ export function SystemSettings(){
   const [pending,setPending]=useState(false);
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
-  const [tab,setTab]=useState<'network'|'devices'|'backup'|'updates'|'pix'>('network');
+  const [tab,setTab]=useState<'network'|'devices'|'backup'|'updates'|'pix'|'fees'>('network');
   const [updateInfo,setUpdateInfo]=useState<Any|null>(null);
   const [updateBusy,setUpdateBusy]=useState(false);
   async function reload(){
@@ -76,11 +77,13 @@ export function SystemSettings(){
       <button role="tab" aria-selected={tab==='devices'} onClick={()=>setTab('devices')}><Printer size={16}/> Periféricos</button>
       <button role="tab" aria-selected={tab==='backup'} onClick={()=>setTab('backup')}><DatabaseBackup size={16}/> Backups</button>
       <button role="tab" aria-selected={tab==='pix'} onClick={()=>setTab('pix')}><QrCode size={16}/> Pix</button>
+      <button role="tab" aria-selected={tab==='fees'} onClick={()=>setTab('fees')}><Percent size={16}/> Taxas e juros</button>
       <button role="tab" aria-selected={tab==='updates'} onClick={()=>setTab('updates')}><Download size={16}/> Atualizações{updateInfo?.phase==='downloaded'?' • Pronta':''}</button>
     </div>
     {error&&<div className="notice danger" role="alert">{error}</div>}
     {notice&&<div className="notice success" role="status"><Check size={17}/>{notice}</div>}
     {tab==='pix'&&<PixSettings/>}
+    {tab==='fees'&&<FeeSettings/>}
     {tab==='network'&&<div className="settings-grid">
       <div className="panel settings-block"><h2><Server size={19}/> Servidor do estabelecimento</h2>
         <p>O computador servidor mantém o SQLite. Os demais caixas acessam este mesmo banco; não são feitas cópias concorrentes.</p>

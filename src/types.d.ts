@@ -1,3 +1,4 @@
+interface SaleFeePreset {id:string;name:string;rateBps:number;fixedCents:number;}
 interface PdvBridge {
   list(kind: string, search?: string): Promise<Record<string, any>[]>;
   list(kind: string, search: string, options: {page:number; pageSize:number; includeImages?:boolean; categoryId?:string|null}):
@@ -10,8 +11,8 @@ interface PdvBridge {
   catalogXlsxConvert(bytes:Uint8Array):Promise<string>;
   catalogExport(format:'pdf'|'csv'|'xlsx'):Promise<{cancelled:boolean;format?:string;count?:number}>;
   overview(): Promise<Record<string, any>>;
-  storeProfileGet():Promise<{name:string;document:string;address:string;updated_at:string|null;pixConfig?:{type:string;key:string;name:string;city:string}|null}>;
-  storeProfileSet(input:{name:string;document:string;address:string;pixConfig?:{type:string;key:string;name:string;city:string}|null}):Promise<{name:string;document:string;address:string;updated_at:string;pixConfig?:{type:string;key:string;name:string;city:string}|null}>;
+  storeProfileGet():Promise<{name:string;document:string;address:string;updated_at:string|null;pixConfig?:{type:string;key:string;name:string;city:string}|null;feePresets?:SaleFeePreset[]}>;
+  storeProfileSet(input:{name:string;document:string;address:string;pixConfig?:{type:string;key:string;name:string;city:string}|null;feePresets?:SaleFeePreset[]}):Promise<{name:string;document:string;address:string;updated_at:string;pixConfig?:{type:string;key:string;name:string;city:string}|null;feePresets?:SaleFeePreset[]}>;
   sessionCurrent(): Promise<any>;
   sessionOpen(input: any): Promise<any>;
   sessionClose(input: any): Promise<any>;

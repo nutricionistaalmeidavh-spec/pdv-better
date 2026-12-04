@@ -12,6 +12,7 @@ import {migratePhase9} from './phase9.mjs';
 import {migratePhase10} from './phase10.mjs';
 import {migratePhase11} from './phase11.mjs';
 import {migratePhase12} from './phase12.mjs';
+import {migratePhase13} from './phase13.mjs';
 import {createFinanceP2} from './finance-p2.mjs';
 import {createCommercialPurchases} from './commercial-purchases.mjs';
 import {parseCatalogCsv} from '../shared/catalog-import.mjs';
@@ -58,6 +59,7 @@ export function openCatalog(filename,{terminalId='legacy',busyTimeoutMs=5000}={}
   migratePhase10(db);
   migratePhase11(db);
   migratePhase12(db);
+  migratePhase13(db);
   // Índices incrementais e idempotentes: nenhum dado antigo é reescrito.
   // Criados depois de todas as migrações, também em instalações pré-existentes.
   const existingTables=new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(t=>t.name));

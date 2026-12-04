@@ -19,6 +19,8 @@ export function makeReceipt(sale){
     text.push(line(item.name));
     text.push('  '+line((item.quantity_milli/1000).toLocaleString('pt-BR',{maximumFractionDigits:3})+' '+item.unit,14)+'  '+money(item.line_total_cents));
   }
+  if(sale.discount_cents)text.push('Descontos: '+money(sale.discount_cents));
+  for(const f of (sale.fees||[]).filter(f=>f.passed))text.push(f.name+' (acrescimo): '+money(f.amount_cents));
   text.push('------------------------------------------','TOTAL: '+money(sale.total_cents),'TROCO: '+money(sale.change_cents||0));
   for(const p of sale.payments||[])text.push(line(p.method.toUpperCase()+' '+money(p.amount_cents)));
   text.push('NAO SUBSTITUI NFC-e, SAT OU DOCUMENTO FISCAL','','','');

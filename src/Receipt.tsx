@@ -29,6 +29,7 @@ export function SaleReceipt({sale,onClose}:{sale:any;onClose:()=>void}){
         <div className="receipt-sep"/>
         <div className="receipt-sum"><span>Subtotal</span><strong>{money(sale.subtotal_cents)}</strong></div>
         <div className="receipt-sum"><span>Descontos</span><strong>{money(sale.discount_cents)}</strong></div>
+        {(sale.fees||[]).filter((f:any)=>f.passed).map((f:any)=><div className="receipt-sum" key={f.id}><span>{f.name} (acréscimo)</span><strong>{money(f.amount_cents)}</strong></div>)}
         <div className="receipt-sum receipt-total"><span>Total</span><strong>{money(sale.total_cents)}</strong></div>
         <div className="receipt-sep"/>
         <strong>Formas de pagamento</strong>

@@ -7,6 +7,7 @@ import {bestPromotionPrice,localBusinessDate,strictDate} from './nexus-features.
 import {optimizeCrossSkuDiscounts} from './cross-sku.mjs';
 import {normalizeSqliteError} from './sqlite-errors.mjs';
 import {allocateDiscounts} from '../shared/item-allocation.mjs';
+import {calculateSaleFees,allocateFeeCents} from '../shared/sale-fees.mjs';
 import {localDateKey} from '../shared/report-analytics.mjs';
 const now=()=>new Date().toISOString();
 function atomic(db,fn) {
@@ -233,6 +234,11 @@ export function createCommerce(db,{defaultTerminalId='legacy'}={}){
     const adjusted=optimizeCrossSkuDiscounts(snapshots,listBundlePromotions(),id=>listPromotions(id));
     return {subtotal,promotionDiscount:adjusted.promotionDiscount,snapshots:adjusted.snapshots};
   }
+  function saleFees(base,draft,committing=false){
+    if(committing&&draft.fees.some(f=>f.expectedCents===undefined))throw new Error('Confira a cotação da taxa antes de concluir.');
+    const presets=draft.fees.length?JSON.parse(row('SELECT fees_json FROM store_profile WHERE id=1')?.fees_json||'[]'):[];
+    return calculateSaleFees(base,presets,draft.fees);
+  }
   function quoteSale(input){
     const draft=validateSaleInput({...input,key:'quote-only',payments:[]});
     const {subtotal,promotionDiscount,snapshots}=calculateLines(draft.items);
@@ -240,10 +246,12 @@ export function createCommerce(db,{defaultTerminalId='legacy'}={}){
     const total=subtotal-promotionDiscount-draft.discountCents;
     if(total<=0)throw new Error('Total deve ser positivo.');
     const discounts=allocateDiscounts(snapshots.map(s=>s.line),draft.discountCents+promotionDiscount);
+    const fees=saleFees(total,draft);
+    const extras=allocateFeeCents(snapshots.map((s,i)=>s.line-discounts[i]),fees.fee_passed_cents);
     return {subtotal_cents:subtotal,promotion_discount_cents:promotionDiscount,
-      manual_discount_cents:draft.discountCents,total_cents:total,
+      manual_discount_cents:draft.discountCents,...fees,
       lines:snapshots.map((s,i)=>({product_id:s.id,gross_cents:s.line,
-        promotion_discount_cents:s.promoDiscount,net_cents:s.line-discounts[i]}))};
+        promotion_discount_cents:s.promoDiscount,net_cents:s.line-discounts[i],payment_net_cents:s.line-discounts[i]+extras[i]}))};
   }
   function allocateBatches(product,quantity,batchId,saleId,saleItemId){
     const lots=listBatches(product.id);
@@ -278,7 +286,8 @@ export function createCommerce(db,{defaultTerminalId='legacy'}={}){
   function getSale(id){
     const sale=row('SELECT * FROM sales WHERE id=?',id);
     if(!sale)throw new Error('Venda não encontrada.');
-    return {...sale,
+    const {fees_json,...record}=sale;
+    return {...record,fees:JSON.parse(fees_json||'[]'),net_revenue_cents:sale.total_cents-sale.fee_total_cents,
       items:all('SELECT * FROM sale_items WHERE sale_id=? ORDER BY rowid',id),
       payments:all('SELECT * FROM sale_payments WHERE sale_id=? ORDER BY rowid',id),
       batch_allocations:all('SELECT * FROM sale_batch_allocations WHERE sale_id=? ORDER BY rowid',id),
@@ -342,6 +351,7 @@ export function createCommerce(db,{defaultTerminalId='legacy'}={}){
     const hash=createHash('sha256').update(JSON.stringify({
       items:draft.items,customerId:draft.customerId,discountCents:draft.discountCents,payments:draft.payments,
       ...(draft.itemPayments?{itemPayments:draft.itemPayments}:{}),
+      ...(draft.fees.length?{fees:draft.fees}:{}),
       ...(draft.training?{training:true}:{})
     })).digest('hex');
     return atomic(db,()=>{
@@ -354,8 +364,10 @@ export function createCommerce(db,{defaultTerminalId='legacy'}={}){
       const session=requireOpen(ctx);
       const {subtotal,promotionDiscount,snapshots}=calculateLines(draft.items);
       if(draft.discountCents>subtotal-promotionDiscount)throw new Error('Desconto não pode ultrapassar o subtotal.');
-      const total=subtotal-promotionDiscount-draft.discountCents;
-      if(total<=0)throw new Error('Total deve ser positivo.');
+      const base=subtotal-promotionDiscount-draft.discountCents;
+      if(base<=0)throw new Error('Total deve ser positivo.');
+      const fees=saleFees(base,draft,true);
+      const total=fees.total_cents;
       const computed=normalizePayments(draft.payments,total);
       // Atribuições só são aceitas quando todos os itens e todas as formas de pagamento
       // conciliam com o valor líquido. Nenhum valor misto é inventado.
@@ -366,7 +378,8 @@ export function createCommerce(db,{defaultTerminalId='legacy'}={}){
         const quantitiesByProduct=new Map();
         const hasQuantity=draft.itemPayments.some(a=>a.quantityMilli!==null);
         if(hasQuantity&&draft.itemPayments.some(a=>a.quantityMilli===null))throw new Error('Todas as atribuições devem informar quantidade.');
-        const productTotals=new Map(snapshots.map((s,i)=>[s.id,s.line-itemDiscounts[i]]));
+        const extras=allocateFeeCents(snapshots.map((s,i)=>s.line-itemDiscounts[i]),fees.fee_passed_cents);
+        const productTotals=new Map(snapshots.map((s,i)=>[s.id,s.line-itemDiscounts[i]+extras[i]]));
         for(const a of draft.itemPayments){
           if(!productTotals.has(a.productId))throw new Error('Pagamento por produto inexistente na venda.');
           sumsByProduct.set(a.productId,(sumsByProduct.get(a.productId)||0)+a.amountCents);
@@ -400,8 +413,8 @@ export function createCommerce(db,{defaultTerminalId='legacy'}={}){
         throw new Error('Cliente não encontrado ou inativo.');
       }
       const saleId=randomUUID();
-      run("INSERT INTO sales(id,idempotency_key,request_hash,session_id,customer_id,subtotal_cents,discount_cents,total_cents,change_cents,operator_id,status,created_at,is_training) VALUES(?,?,?,?,?,?,?,?,?,?,'completed',?,?)",
-              saleId,draft.key,hash,session.id,draft.customerId,subtotal,draft.discountCents+promotionDiscount,total,computed.change_cents,ctx?.operatorId||null,now(),draft.training?1:0);
+      run("INSERT INTO sales(id,idempotency_key,request_hash,session_id,customer_id,subtotal_cents,discount_cents,total_cents,change_cents,operator_id,status,created_at,is_training,fee_total_cents,fee_passed_cents,fees_json) VALUES(?,?,?,?,?,?,?,?,?,?,'completed',?,?,?,?,?)",
+              saleId,draft.key,hash,session.id,draft.customerId,subtotal,draft.discountCents+promotionDiscount,total,computed.change_cents,ctx?.operatorId||null,now(),draft.training?1:0,fees.fee_total_cents,fees.fee_passed_cents,JSON.stringify(fees.fees));
       const saleItemIds=new Map();
       for(const item of snapshots){
         const saleItemId=randomUUID();
@@ -472,7 +485,7 @@ export function createCommerce(db,{defaultTerminalId='legacy'}={}){
        !Number.isSafeInteger(pageSize)||pageSize<1||pageSize>250)
       throw new Error('Paginação de vendas inválida.');
     const total=row('SELECT COUNT(*) AS n'+from,...params).n;
-    const rows=all('SELECT s.id,s.session_id,s.customer_id,s.total_cents,s.status,s.is_training,s.created_at'+
+    const rows=all('SELECT s.id,s.session_id,s.customer_id,s.total_cents,s.fee_total_cents,s.fee_passed_cents,s.status,s.is_training,s.created_at'+
       from+' ORDER BY s.created_at DESC,s.id DESC LIMIT ? OFFSET ?',...params,pageSize,page*pageSize);
     return {rows,total,page,pageSize};
   }
@@ -579,7 +592,7 @@ export function createCommerce(db,{defaultTerminalId='legacy'}={}){
     });
   }
   function report(){
-    const totals=row("SELECT COUNT(*) AS sales_count, COALESCE(SUM(total_cents),0) AS sales_total_cents, COALESCE(SUM(discount_cents),0) AS discounts_cents FROM sales WHERE status='completed' AND is_training=0");
+    const totals=row("SELECT COUNT(*) AS sales_count, COALESCE(SUM(total_cents),0) AS sales_total_cents, COALESCE(SUM(discount_cents),0) AS discounts_cents, COALESCE(SUM(fee_total_cents),0) AS fee_total_cents, COALESCE(SUM(fee_passed_cents),0) AS fee_passed_cents, COALESCE(SUM(fee_total_cents-fee_passed_cents),0) AS fee_absorbed_cents, COALESCE(SUM(total_cents-fee_total_cents),0) AS net_revenue_cents FROM sales WHERE status='completed' AND is_training=0");
     const payments=all("SELECT p.method,SUM(p.amount_cents) AS total FROM sale_payments p JOIN sales s ON s.id=p.sale_id WHERE s.status='completed' AND s.is_training=0 GROUP BY p.method");
     const amounts=Object.fromEntries(methodIds.map(id=>[id+'_cents',payments.find(p=>p.method===id)?.total||0]));
     // Agrega lançamentos financeiros direto no SQL, sem carregar todas as baixas.
@@ -597,7 +610,8 @@ export function createCommerce(db,{defaultTerminalId='legacy'}={}){
       ' COALESCE(SUM(CASE WHEN stock_milli<=0 THEN 1 ELSE 0 END),0) AS low_stock_count,'+
       ' COALESCE(SUM(CAST((stock_milli*cost_price_cents+500)/1000 AS INTEGER)),0) AS inventory_value_cents'+
       ' FROM products WHERE active=1');
-    return {...totals,...amounts,...stock,
+    const fee_breakdown=all("SELECT json_extract(j.value,'$.id') AS id,json_extract(j.value,'$.name') AS name, SUM(json_extract(j.value,'$.amount_cents')) AS total_cents, SUM(CASE WHEN json_extract(j.value,'$.passed') THEN json_extract(j.value,'$.amount_cents') ELSE 0 END) AS passed_cents FROM sales s JOIN json_each(s.fees_json) j WHERE s.status='completed' AND s.is_training=0 AND s.fee_total_cents>0 GROUP BY id,name ORDER BY name,id");
+    return {...totals,...amounts,...stock,fee_breakdown,
       daily_sales:reportDailySales(),
       cancelled_count:row("SELECT COUNT(*) AS n FROM sales WHERE status='cancelled' AND is_training=0").n
     };
@@ -652,6 +666,9 @@ export function createCommerce(db,{defaultTerminalId='legacy'}={}){
       if((from&&day<from)||(to&&day>to)||(operatorId&&s.operator_id!==operatorId))continue;
       const items=all('SELECT * FROM sale_items WHERE sale_id=? ORDER BY rowid',s.id);
       const discounts=allocateDiscounts(items.map(x=>x.line_total_cents),s.discount_cents);
+      const weights=items.map((x,i)=>x.line_total_cents-discounts[i]);
+      const passedFees=allocateFeeCents(weights,s.fee_passed_cents||0);
+      const totalFees=allocateFeeCents(weights,s.fee_total_cents||0);
       const methods=all('SELECT method FROM sale_payments WHERE sale_id=?',s.id);
       const defaultMethod=methods.length===1?methods[0].method:'mixed_unallocated';
       const attributes=all("SELECT x.sale_item_id,p.method,x.amount_cents FROM sale_item_payments x JOIN sale_payments p ON p.id=x.sale_payment_id WHERE x.sale_id=?",s.id);
@@ -666,7 +683,7 @@ export function createCommerce(db,{defaultTerminalId='legacy'}={}){
           brand:item.brand,producer:item.producer,variant_group:item.variant_group,variant_label:item.variant_label,
           quantity_milli:item.quantity_milli,unit_price_cents:item.unit_price_cents,
           gross_cents:item.line_total_cents,discount_cents:discounts[i],
-          net_cents:item.line_total_cents-discounts[i],status:s.status,is_training:s.is_training,payment_method:method,
+          net_cents:item.line_total_cents-discounts[i],fee_passed_cents:passedFees[i],fee_total_cents:totalFees[i],payment_net_cents:weights[i]+passedFees[i],status:s.status,is_training:s.is_training,payment_method:method,
           payment_allocations:assigned.map(a=>({method:a.method,amount_cents:a.amount_cents})),
           customer_id:s.customer_id,operator_id:s.operator_id,terminal_id:s.terminal_id,created_at:s.created_at});
       });
