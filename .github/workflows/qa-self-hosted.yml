@@ -28,6 +28,7 @@ jobs:
           npm run test:flows:f15-f30
           npm run test:flows:f31-f40
           npm run test:flows:e01-e12
+          npm run test:fees:e2e
       - name: Gerar instalador NSIS
         run: npm run dist:win
       - name: Validar checksum do instalador
@@ -43,4 +44,5 @@ jobs:
           path: |
             release/*Setup*.exe
             release/SHA256SUMS.txt
+            qa-artifacts/sale-fees/
           if-no-files-found: error
