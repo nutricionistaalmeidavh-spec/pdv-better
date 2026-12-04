@@ -45,7 +45,6 @@ async function start() {
     console.error('Fila de impressão inválida; vendas continuam locais:',error.message);
   }
   const registration=createPlusRegistration({folder,version:app.getVersion(),required:app.isPackaged||process.env.PDV_QA_REGISTRATION==='1'});
-  await registration.check?.();
   const checkSender=event=>{
     if(event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame)throw new Error('Origem não autorizada.');
   };
@@ -526,6 +525,7 @@ async function start() {
   });
   window.once('ready-to-show', () => {
     window.show();
+    // O comprovante local decide o primeiro acesso; o registro da abertura nunca atrasa ou bloqueia o caixa.
     if(process.env.PDV_TEST_SMOKE!=='1')void registration.seen();
     if(process.env.PDV_TEST_SMOKE!=='1')updaterManager.start();
   });

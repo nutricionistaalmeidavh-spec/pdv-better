@@ -33,7 +33,7 @@ export function RegistrationGate({children}:{children:ReactNode}){
   }
   return <main className="registration-card">
     <h1>Libere o PDV Plus</h1>
-    <p>Confirme seu e-mail para liberar este computador. É gratuito e não altera seus dados de venda nem seu login local.</p>
+    <p>Confirme seu e-mail para liberar este computador. É gratuito e não altera seus dados nem seu login local. Depois de confirmar, pode usar sem internet.</p>
     <form onSubmit={e=>void submit(e)}>
       <label>E-mail<input type="email" autoComplete="email" maxLength={254} required value={email} disabled={busy||sent} onChange={e=>setEmail(e.target.value)} /></label>
       {sent&&<><p role="status">Confira sua caixa de entrada e a pasta de spam. O código vale por 15 minutos.</p>
@@ -43,7 +43,7 @@ export function RegistrationGate({children}:{children:ReactNode}){
       <button type="button" disabled={busy} onClick={()=>{setSent(false);setError('');setCode('');}}>Trocar e-mail</button></div>}
     </form>
     {error&&<p role="alert">{error}</p>}
-    <small>A Central recebe o identificador desta instalação, a versão e o horário da conexão para mostrar o estado da ativação. Não recebe produtos nem vendas.</small>
+    <small>A Central recebe o identificador desta instalação, a versão e o horário de cada abertura em que consegue se conectar. Não recebe produtos nem vendas.</small>
     <p><small>ID para suporte: {status.installationId}</small></p>
   </main>;
 }

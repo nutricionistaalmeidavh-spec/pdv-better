@@ -22,9 +22,8 @@ export function createPlusRegistration({folder,required,version,fetcher=fetch,ke
     id='plus-'+randomUUID();writeFileSync(idPath,id,{mode:0o600,flag:'wx'});
   }
   if(!/^plus-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id))throw Error('Identificador de cadastro local inválido.');
-  let revoked=false;
   let receipt;try{receipt=JSON.parse(readFileSync(receiptPath,'utf8'));}catch{}
-  const active=()=>!revoked&&validPlusReceipt(receipt,id,key);
+  const active=()=>validPlusReceipt(receipt,id,key);
   const status=()=>({active:active(),installationId:id});
   let busy=false;
   async function post(route,body,time=16000){
@@ -49,26 +48,12 @@ export function createPlusRegistration({folder,required,version,fetcher=fetch,ke
       const staged=receiptPath+'.'+randomUUID()+'.tmp';
       writeFileSync(staged,JSON.stringify(response.receipt),{mode:0o600,flag:'wx'});
       renameSync(staged,receiptPath);
-      revoked=false;
       receipt=response.receipt;
       return status();
     }finally{busy=false;}
   }
   return {status,assertAllowed(){if(!active())throw Error('Confirme seu e-mail para liberar o PDV Plus.');},
     request:input=>submit('request',input),confirm:input=>submit('confirm',input),
-    check:async()=>{
-      if(!validPlusReceipt(receipt,id,key))return;
-      try{
-        const response=await post('check',{receipt},2500);
-        if(response.active===false){
-          revoked=true;
-          const staged=receiptPath+'.'+randomUUID()+'.tmp';
-          writeFileSync(staged,'null',{mode:0o600,flag:'wx'});
-          renameSync(staged,receiptPath);
-          receipt=null;
-        }
-      }catch{/* preserve última ativação válida quando a central está indisponível */}
-    },
-    seen:async()=>{try{await post('seen',{version});}catch{/* sem sinal quando offline; nunca bloquear por telemetria */}}
+    seen:async()=>{try{await post('seen',{version},2500);}catch{/* sem sinal quando offline; nunca bloquear por telemetria */}}
   };
 }

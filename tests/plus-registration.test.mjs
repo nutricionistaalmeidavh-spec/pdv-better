@@ -15,12 +15,11 @@ test('bloqueia IPC sem cadastro, valida assinatura e persiste para reabrir offli
     return {payload,signature:sign('sha256',Buffer.from(JSON.stringify(payload)),{key:privateKey,dsaEncoding:'ieee-p1363'}).toString('base64url')};
   };
   const calls=[];
-  let valid=false,revoked=false;
+  let valid=false;
   const config={folder,required:true,version:'0.6.9',key:publicKey,fetcher:async(url,opt)=>{
     const body=JSON.parse(opt.body);calls.push([url.pathname,body]);
-    if(url.pathname.endsWith('/check'))return Response.json({active:!revoked});
     if(url.pathname.endsWith('/request'))return Response.json({accepted:true},{status:202});
-    if(url.pathname.endsWith('/seen'))return Response.json({accepted:true},{status:202});
+    if(url.pathname.endsWith('/seen'))return Response.json({accepted:true,active:false},{status:202});
     return Response.json({receipt:receiptFor(valid?body.installationId:'another-terminal')});
   }};
   const reg=createPlusRegistration(config),id=reg.status().installationId;
@@ -40,11 +39,12 @@ test('bloqueia IPC sem cadastro, valida assinatura e persiste para reabrir offli
   assert.equal(validPlusReceipt(receiptFor(id,{expiresAt:new Date(0).toISOString()}),id,publicKey),false);
   assert.equal(validPlusReceipt({...persisted,payload:{...persisted.payload,licenseId:'license-adulterada'}},id,publicKey),false);
   const offline=createPlusRegistration({...config,fetcher:async()=>{throw Error('offline');}});
-  await offline.check();
+  await offline.seen();
   assert.equal(offline.status().active,true);
-  revoked=true;
   const online=createPlusRegistration(config);
-  await online.check();
-  assert.equal(online.status().active,false);
-  assert.equal(createPlusRegistration(config).status().active,false);
+  await online.seen();
+  assert.deepEqual(calls.at(-1)[1],{version:'0.6.9',installationId:id});
+  assert.equal(online.status().active,true);
+  assert.equal(createPlusRegistration(config).status().active,true);
+  assert.deepEqual(JSON.parse(readFileSync(join(folder,'plus-registration.json'),'utf8')),persisted);
 });
