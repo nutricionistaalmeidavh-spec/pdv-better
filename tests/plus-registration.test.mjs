@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {generateKeyPairSync,sign} from 'node:crypto';
+import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {createPlusRegistration,validPlusReceipt} from '../electron/plus-registration.mjs';
+
+test('bloqueia IPC sem cadastro, valida assinatura e persiste para reabrir offline',async t=>{
+  const folder=mkdtempSync(join(tmpdir(),'pdv-plus-registration-'));
+  t.after(()=>rmSync(folder,{recursive:true,force:true}));
+  const {publicKey,privateKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+  const receiptFor=(id,extra={})=>{
+    const payload={product:'PDV_PLUS',installationId:id,issuedAt:new Date().toISOString(),expiresAt:null,licenseId:'license-test-qa',...extra};
+    return {payload,signature:sign('sha256',Buffer.from(JSON.stringify(payload)),{key:privateKey,dsaEncoding:'ieee-p1363'}).toString('base64url')};
+  };
+  const calls=[];
+  let valid=false;
+  const config={folder,required:true,version:'0.6.9',key:publicKey,fetcher:async(url,opt)=>{
+    const body=JSON.parse(opt.body);calls.push([url.pathname,body]);
+    if(url.pathname.endsWith('/request'))return Response.json({accepted:true},{status:202});
+    if(url.pathname.endsWith('/seen'))return Response.json({accepted:true,active:false},{status:202});
+    return Response.json({receipt:receiptFor(valid?body.installationId:'another-terminal')});
+  }};
+  const reg=createPlusRegistration(config),id=reg.status().installationId;
+  assert.equal(reg.status().active,false);
+  assert.throws(()=>reg.assertAllowed(),/Confirme/);
+  assert.equal(await reg.request({email:' TESTE@example.com ',hostname:'ignore'}),true);
+  assert.deepEqual(calls.at(-1)[1],{email:'teste@example.com',installationId:id});
+  await reg.seen();
+  assert.deepEqual(calls.at(-1)[1],{version:'0.6.9',installationId:id});
+  await assert.rejects(()=>reg.confirm({email:'teste@example.com',code:'123456'}),/Confirmação/);
+  valid=true;
+  assert.equal((await reg.confirm({email:'teste@example.com',code:'123456'})).active,true);
+  assert.doesNotThrow(()=>reg.assertAllowed());
+  const persisted=JSON.parse(readFileSync(join(folder,'plus-registration.json'),'utf8'));
+  assert.equal(JSON.stringify(persisted).includes('teste@example.com'),false);
+  assert.equal(validPlusReceipt(receiptFor(id,{product:'OFICINA'}),id,publicKey),false);
+  assert.equal(validPlusReceipt(receiptFor(id,{expiresAt:new Date(0).toISOString()}),id,publicKey),false);
+  assert.equal(validPlusReceipt({...persisted,payload:{...persisted.payload,licenseId:'license-adulterada'}},id,publicKey),false);
+  const offline=createPlusRegistration({...config,fetcher:async()=>{throw Error('offline');}});
+  await offline.seen();
+  assert.equal(offline.status().active,true);
+  const online=createPlusRegistration(config);
+  await online.seen();
+  assert.deepEqual(calls.at(-1)[1],{version:'0.6.9',installationId:id});
+  assert.equal(online.status().active,true);
+  assert.equal(createPlusRegistration(config).status().active,true);
+  assert.deepEqual(JSON.parse(readFileSync(join(folder,'plus-registration.json'),'utf8')),persisted);
+});

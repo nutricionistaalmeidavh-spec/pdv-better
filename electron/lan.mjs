@@ -23,7 +23,7 @@ const privatePeer=host=>{
   if(raw==='::1')return true;
   try{return !!assertDeviceAddress(raw,1);}catch{return false;}
 };
-export async function startLanServer({host='127.0.0.1',port=48791,token,store}={}){
+export async function startLanServer({host='127.0.0.1',port=48791,token,store,registrationCheck}={}){
   if(host!=='0.0.0.0')assertDeviceAddress(host,port||1);
   if(!Number.isInteger(port)||port<0||port>65535)throw new Error('Porta LAN inválida.');
   const key=validateToken(token);
@@ -37,6 +37,7 @@ export async function startLanServer({host='127.0.0.1',port=48791,token,store}={
     if(req.method==='GET'&&req.url==='/health')return reply(200,{ready:true,mode:'host',version:1});
     if(req.method!=='POST'||req.url!=='/rpc')return reply(404,{error:'Recurso inexistente.'});
     if(!authorized(req.headers.authorization,key))return reply(401,{error:'Acesso não autorizado à rede local.'});
+    try{registrationCheck?.();}catch{return reply(423,{error:'Confirme o e-mail no computador servidor para liberar o PDV Plus.'});}
     let body='';let exceeded=false;
     req.on('data',chunk=>{
       body+=chunk.toString('utf8');

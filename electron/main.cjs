@@ -4,6 +4,7 @@ const fs = require('node:fs');
 let store, runtime;
 async function start() {
   if (process.platform !== 'win32' && app.isPackaged) throw new Error('Distribuição homologada somente para Windows 10/11.');
+  const { createPlusRegistration } = await import('./plus-registration.mjs');
   const { openCatalog } = await import('./db.mjs');
   const { apiChannels } = await import('../shared/contract.mjs');
   const { reportRows, reportCsv, reportHtml } = await import('../shared/report.mjs');
@@ -43,36 +44,48 @@ async function start() {
     printQueueError=error;
     console.error('Fila de impressão inválida; vendas continuam locais:',error.message);
   }
+  const registration=createPlusRegistration({folder,version:app.getVersion(),required:app.isPackaged||process.env.PDV_QA_REGISTRATION==='1'});
+  const checkSender=event=>{
+    if(event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame)throw new Error('Origem não autorizada.');
+  };
+  const handle=(channel,handler)=>ipcMain.handle(channel,(event,...args)=>{
+    checkSender(event);
+    registration.assertAllowed();
+    return handler(event,...args);
+  });
+  ipcMain.handle('pdv-plus:registration:status',event=>{checkSender(event);return registration.status();});
+  ipcMain.handle('pdv-plus:registration:request',(event,input)=>{checkSender(event);return registration.request?.(input);});
+  ipcMain.handle('pdv-plus:registration:confirm',(event,input)=>{checkSender(event);return registration.confirm?.(input);});
   const databaseFile=path.join(folder,'pdv-better.sqlite');
   applyPendingRestore(databaseFile);
   const terminalFile=path.join(folder,'terminal-id.txt');
   const terminalId=fs.existsSync(terminalFile)?fs.readFileSync(terminalFile,'utf8').trim():require('node:crypto').randomUUID();
   if(!fs.existsSync(terminalFile))fs.writeFileSync(terminalFile,terminalId,{mode:0o600});
   store = openCatalog(databaseFile,{terminalId});
-  runtime = await createRuntime({store,folder,safeStorage});
+  runtime = await createRuntime({store,folder,safeStorage,registrationCheck:registration.assertAllowed});
   const domain=(method,...args)=>runtime.call(method,...args);
-  ipcMain.handle(apiChannels.authStatus,()=>runtime.authStatus());
-  ipcMain.handle(apiChannels.authBootstrap,(_evt,input)=>runtime.bootstrap(input));
-  ipcMain.handle(apiChannels.authLogin,(_evt,input)=>runtime.login(input));
-  ipcMain.handle(apiChannels.authLogout,()=>runtime.logout());
-  ipcMain.handle(apiChannels.authSetPassword,(_evt,input)=>domain('setPassword',input));
-  ipcMain.handle(apiChannels.authRecoverLocal,(event,input)=>{
+  handle(apiChannels.authStatus,()=>runtime.authStatus());
+  handle(apiChannels.authBootstrap,(_evt,input)=>runtime.bootstrap(input));
+  handle(apiChannels.authLogin,(_evt,input)=>runtime.login(input));
+  handle(apiChannels.authLogout,()=>runtime.logout());
+  handle(apiChannels.authSetPassword,(_evt,input)=>domain('setPassword',input));
+  handle(apiChannels.authRecoverLocal,(event,input)=>{
     if(event.sender!==window.webContents)throw new Error('Origem não autorizada para recuperação.');
     return recoverLocalAdministrator({store,folder,mode:runtime.status().mode,input});
   });
-  ipcMain.handle(apiChannels.sessionsList,()=>domain('listOpenSessions'));
-  ipcMain.handle(apiChannels.list, (_evt, kind, search, options) => domain('list',kind, search, options));
-  ipcMain.handle(apiChannels.save, (_evt, kind, record) => domain('save',kind, record));
-  ipcMain.handle(apiChannels.archive, (_evt, kind, id) => domain('archive',kind, id));
-  ipcMain.handle(apiChannels.catalogCsvPreview,(_evt,input)=>domain('previewCatalogCsv',input));
-  ipcMain.handle(apiChannels.catalogCsvImport,(_evt,input)=>domain('importCatalogCsv',input));
-  ipcMain.handle(apiChannels.catalogXlsxConvert,async(_evt,bytes)=>{
+  handle(apiChannels.sessionsList,()=>domain('listOpenSessions'));
+  handle(apiChannels.list, (_evt, kind, search, options) => domain('list',kind, search, options));
+  handle(apiChannels.save, (_evt, kind, record) => domain('save',kind, record));
+  handle(apiChannels.archive, (_evt, kind, id) => domain('archive',kind, id));
+  handle(apiChannels.catalogCsvPreview,(_evt,input)=>domain('previewCatalogCsv',input));
+  handle(apiChannels.catalogCsvImport,(_evt,input)=>domain('importCatalogCsv',input));
+  handle(apiChannels.catalogXlsxConvert,async(_evt,bytes)=>{
     runtime.authorize('previewCatalogCsv');
     const {xlsxToCatalogCsv}=await import('./catalog-xlsx.mjs');
     return xlsxToCatalogCsv(bytes);
   });
 
-  ipcMain.handle(apiChannels.catalogExport,async(_event,format)=>{
+  handle(apiChannels.catalogExport,async(_event,format)=>{
     runtime.authorize('catalogExport');
     if(!['pdf','csv','xlsx'].includes(format))throw new Error('Formato de exportação de produtos inválido.');
     const selected=await dialog.showSaveDialog(window,{
@@ -139,38 +152,38 @@ async function start() {
     return {cancelled:false,format,count:report.count};
   });
 
-  ipcMain.handle(apiChannels.overview, () => domain('overview'));
-  ipcMain.handle(apiChannels.storeProfileGet, () => domain('getStoreProfile'));
-  ipcMain.handle(apiChannels.storeProfileSet, (_evt,input) => domain('saveStoreProfile',input));
-  ipcMain.handle(apiChannels.sessionCurrent, (_event) => domain('getCurrentSession'));
-  ipcMain.handle(apiChannels.sessionOpen, (_event, input) => domain('openSession',input));
-  ipcMain.handle(apiChannels.sessionClose, (_event, input) => domain('closeSession',input));
-  ipcMain.handle(apiChannels.cashMove, (_event, input) => domain('moveCash',input));
-  ipcMain.handle(apiChannels.checkout, (_event, input) => domain('checkout',input));
-  ipcMain.handle(apiChannels.quoteSale, (_event, input) => domain('quoteSale',input));
-  ipcMain.handle(apiChannels.salesList, (_event, options) => options ? domain('listSales',options) : domain('listSales'));
-  ipcMain.handle(apiChannels.saleGet, (_event, id) => domain('getSale',id));
-  ipcMain.handle(apiChannels.salesCancel, (_event, id) => domain('cancelSale',id));
-  ipcMain.handle(apiChannels.stockMove, (_event, input) => domain('moveStock',input));
-  ipcMain.handle(apiChannels.stockHistory, (_event, id, options) => options ? domain('listStockMovements',id??null,options) : domain('listStockMovements',id));
-  ipcMain.handle(apiChannels.batchReceive, (_event, input) => domain('receiveBatch',input));
-  ipcMain.handle(apiChannels.batchesList, (_event, id) => domain('listBatches',id));
-  ipcMain.handle(apiChannels.promotionSet, (_event, input) => domain('setPromotion',input));
-  ipcMain.handle(apiChannels.promotionsList, (_event, id) => domain('listPromotions',id));
-  ipcMain.handle(apiChannels.bundleSet, (_event, input) => domain('setBundlePromotion',input));
-  ipcMain.handle(apiChannels.bundleList, () => domain('listBundlePromotions'));
-  ipcMain.handle(apiChannels.bundleArchive, (_event, id) => domain('archiveBundlePromotion',id));
-  ipcMain.handle(apiChannels.purchaseCreate,(_event,input)=>domain('createPurchase',input));
-  ipcMain.handle(apiChannels.purchaseReceive,(_event,id)=>domain('receivePurchase',id));
-  ipcMain.handle(apiChannels.purchaseList,(_event,options)=>options ? domain('listPurchases',options) : domain('listPurchases'));
-  ipcMain.handle(apiChannels.financeSchedule,(_event,input)=>domain('createFinanceSchedule',input));
-  ipcMain.handle(apiChannels.financeOverview,(_event,input)=>domain('financeOverview',input||{}));
-  ipcMain.handle(apiChannels.financeCreate, (_event, input) => domain('createFinance',input));
-  ipcMain.handle(apiChannels.financeList, (_event, options) => options ? domain('listFinance',options) : domain('listFinance'));
-  ipcMain.handle(apiChannels.financeSettle, (_event, input) => domain('settleFinance',input));
-  ipcMain.handle(apiChannels.report, (_event) => domain('report'));
-  ipcMain.handle(apiChannels.reportItems, (_event, filters) => domain('reportItems',filters));
-  ipcMain.handle(apiChannels.reportCompare, (_event, input) => domain('compareReportPeriods',input));
+  handle(apiChannels.overview, () => domain('overview'));
+  handle(apiChannels.storeProfileGet, () => domain('getStoreProfile'));
+  handle(apiChannels.storeProfileSet, (_evt,input) => domain('saveStoreProfile',input));
+  handle(apiChannels.sessionCurrent, (_event) => domain('getCurrentSession'));
+  handle(apiChannels.sessionOpen, (_event, input) => domain('openSession',input));
+  handle(apiChannels.sessionClose, (_event, input) => domain('closeSession',input));
+  handle(apiChannels.cashMove, (_event, input) => domain('moveCash',input));
+  handle(apiChannels.checkout, (_event, input) => domain('checkout',input));
+  handle(apiChannels.quoteSale, (_event, input) => domain('quoteSale',input));
+  handle(apiChannels.salesList, (_event, options) => options ? domain('listSales',options) : domain('listSales'));
+  handle(apiChannels.saleGet, (_event, id) => domain('getSale',id));
+  handle(apiChannels.salesCancel, (_event, id) => domain('cancelSale',id));
+  handle(apiChannels.stockMove, (_event, input) => domain('moveStock',input));
+  handle(apiChannels.stockHistory, (_event, id, options) => options ? domain('listStockMovements',id??null,options) : domain('listStockMovements',id));
+  handle(apiChannels.batchReceive, (_event, input) => domain('receiveBatch',input));
+  handle(apiChannels.batchesList, (_event, id) => domain('listBatches',id));
+  handle(apiChannels.promotionSet, (_event, input) => domain('setPromotion',input));
+  handle(apiChannels.promotionsList, (_event, id) => domain('listPromotions',id));
+  handle(apiChannels.bundleSet, (_event, input) => domain('setBundlePromotion',input));
+  handle(apiChannels.bundleList, () => domain('listBundlePromotions'));
+  handle(apiChannels.bundleArchive, (_event, id) => domain('archiveBundlePromotion',id));
+  handle(apiChannels.purchaseCreate,(_event,input)=>domain('createPurchase',input));
+  handle(apiChannels.purchaseReceive,(_event,id)=>domain('receivePurchase',id));
+  handle(apiChannels.purchaseList,(_event,options)=>options ? domain('listPurchases',options) : domain('listPurchases'));
+  handle(apiChannels.financeSchedule,(_event,input)=>domain('createFinanceSchedule',input));
+  handle(apiChannels.financeOverview,(_event,input)=>domain('financeOverview',input||{}));
+  handle(apiChannels.financeCreate, (_event, input) => domain('createFinance',input));
+  handle(apiChannels.financeList, (_event, options) => options ? domain('listFinance',options) : domain('listFinance'));
+  handle(apiChannels.financeSettle, (_event, input) => domain('settleFinance',input));
+  handle(apiChannels.report, (_event) => domain('report'));
+  handle(apiChannels.reportItems, (_event, filters) => domain('reportItems',filters));
+  handle(apiChannels.reportCompare, (_event, input) => domain('compareReportPeriods',input));
   const window = new BrowserWindow({
     width: 1440, height: 900, minWidth: 1024, minHeight: 660,
     backgroundColor: '#f5f6fb', show: false,
@@ -221,20 +234,20 @@ async function start() {
       verifyDatabase(backupPath);
     }
   });
-  ipcMain.handle(apiChannels.updateStatus,()=>{
+  handle(apiChannels.updateStatus,()=>{
     runtime.authorize('updateStatus');
     return {...updaterManager.status(),canInstall:allowed(runtime.currentUser()?.role,'updateInstall')};
   });
-  ipcMain.handle(apiChannels.updateCheck,()=>{
+  handle(apiChannels.updateCheck,()=>{
     runtime.authorize('updateCheck');
     return updaterManager.check();
   });
-  ipcMain.handle(apiChannels.updateInstall,()=>{
+  handle(apiChannels.updateInstall,()=>{
     runtime.authorize('updateInstall');
     return updaterManager.install();
   });
   window.once('closed',()=>updaterManager.stop());
-  ipcMain.handle(apiChannels.reportExport, async (_evt,format) => {
+  handle(apiChannels.reportExport, async (_evt,format) => {
     runtime.authorize('reportExport');
     if(!['pdf','csv','xlsx'].includes(format)) throw new Error('Formato não suportado.');
     const selected=await dialog.showSaveDialog(window,{
@@ -268,7 +281,7 @@ async function start() {
     return {cancelled:false,format};
   });
 
-  ipcMain.handle(apiChannels.financeExport,async(_event,input)=>{
+  handle(apiChannels.financeExport,async(_event,input)=>{
     runtime.authorize('financeExport');
     const format=input?.format;
     if(!['csv','xlsx','pdf'].includes(format))throw new Error('Formato financeiro inválido.');
@@ -322,7 +335,7 @@ async function start() {
     }
     return {cancelled:false,format,rows:rows.length};
   });
-  ipcMain.handle(apiChannels.reportItemsExport, async (_event,input)=>{
+  handle(apiChannels.reportItemsExport, async (_event,input)=>{
     runtime.authorize('reportItems');
     const format=input?.format;
     if(!['csv','pdf','xlsx'].includes(format))throw new Error('Formato de exportação inválido.');
@@ -359,12 +372,12 @@ async function start() {
     catch{return defaults;}
   };
   const deviceTarget=(host,port)=>host?assertDeviceAddress(host,port):null;
-  ipcMain.handle(apiChannels.lanStatus,()=>runtime.status());
-  ipcMain.handle(apiChannels.lanHost,(_evt,options)=>{runtime.authorize('lanHost');return runtime.host(options);});
-  ipcMain.handle(apiChannels.lanJoin,(_evt,input)=>{if(runtime.currentUser())runtime.authorize('lanJoin');return runtime.join(input);});
-  ipcMain.handle(apiChannels.lanLocal,()=>{if(runtime.currentUser())runtime.authorize('lanLocal');else if(!runtime.isRemote())throw new Error('Acesso restrito ao administrador.');return runtime.local();});
-  ipcMain.handle(apiChannels.deviceGet,()=>{runtime.authorize('deviceGet');return readDevice();});
-  ipcMain.handle(apiChannels.deviceSet,(_evt,input)=>{
+  handle(apiChannels.lanStatus,()=>runtime.status());
+  handle(apiChannels.lanHost,(_evt,options)=>{runtime.authorize('lanHost');return runtime.host(options);});
+  handle(apiChannels.lanJoin,(_evt,input)=>{if(runtime.currentUser())runtime.authorize('lanJoin');return runtime.join(input);});
+  handle(apiChannels.lanLocal,()=>{if(runtime.currentUser())runtime.authorize('lanLocal');else if(!runtime.isRemote())throw new Error('Acesso restrito ao administrador.');return runtime.local();});
+  handle(apiChannels.deviceGet,()=>{runtime.authorize('deviceGet');return readDevice();});
+  handle(apiChannels.deviceSet,(_evt,input)=>{
     runtime.authorize('deviceSet');
     const printer=deviceTarget(String(input?.printerHost||'').trim(),input?.printerPort||9100);
     const scale=deviceTarget(String(input?.scaleHost||'').trim(),input?.scalePort||4001);
@@ -378,19 +391,19 @@ async function start() {
     fs.writeFileSync(deviceFile,JSON.stringify(config),{mode:0o600});
     return config;
   });
-  ipcMain.handle(apiChannels.devicePrinters,async()=>{
+  handle(apiChannels.devicePrinters,async()=>{
     runtime.authorize('devicePrinters');
     const printers=await window.webContents.getPrintersAsync();
     return printers.map(p=>({name:p.name,displayName:p.displayName||p.name,isDefault:!!p.isDefault}));
   });
-  ipcMain.handle(apiChannels.drawerOpen,async()=>{
+  handle(apiChannels.drawerOpen,async()=>{
     runtime.authorize('drawerOpen');
     const prefs=readDevice();
     const target=deviceTarget(prefs.printerHost,prefs.printerPort);
     if(!target)throw new Error('Configure primeiro uma impressora ESC/POS TCP com gaveta conectada.');
     return sendTcp(target,drawerPulse());
   });
-  ipcMain.handle(apiChannels.scaleRead,async()=>{
+  handle(apiChannels.scaleRead,async()=>{
     runtime.authorize('scaleRead');
     const prefs=normalizeScaleConfig(readDevice());
     if(prefs.scaleTransport==='serial')return readSerialScale(prefs);
@@ -398,15 +411,15 @@ async function start() {
     if(!target)throw new Error('Configure primeiro a balança TCP nas configurações.');
     return readScale(target);
   });
-  ipcMain.handle(apiChannels.scaleProfile,()=>{
+  handle(apiChannels.scaleProfile,()=>{
     runtime.authorize('scaleProfile');
     return {scaleLabelMode:normalizeScaleConfig(readDevice()).scaleLabelMode};
   });
-  ipcMain.handle(apiChannels.scalePorts,async()=>{
+  handle(apiChannels.scalePorts,async()=>{
     runtime.authorize('scalePorts');
     return listScalePorts();
   });
-  ipcMain.handle(apiChannels.scaleExport,async(_evt,brand)=>{
+  handle(apiChannels.scaleExport,async(_evt,brand)=>{
     runtime.authorize('scaleExport');
     const products=await domain('list','products','',{slim:true});
     const exported=buildScaleExport(products,brand);
@@ -457,7 +470,7 @@ async function start() {
       },(ok,reason)=>ok?resolve({printed:true}):reject(new Error('Impressão não concluída: '+reason))));
     }finally{if(!printWindow.isDestroyed())printWindow.destroy();}
   }
-  ipcMain.handle(apiChannels.devicePrint,async(_evt,input)=>{
+  handle(apiChannels.devicePrint,async(_evt,input)=>{
     runtime.authorize('devicePrint');
     try{return await performPrint(input);}
     catch(error){
@@ -472,22 +485,22 @@ async function start() {
       throw new Error('Impressora não concluiu o envio: '+String(error?.message||error).slice(0,130)+'. Tentativa registrada na fila local ('+job.id.slice(0,8)+'). Confira o dispositivo antes de reenviar.',{cause:error});
     }
   });
-  ipcMain.handle(apiChannels.printQueueList,()=>{
+  handle(apiChannels.printQueueList,()=>{
     runtime.authorize('printQueueList');
     if(!printQueue)throw printQueueError||new Error('Fila de impressão indisponível.');
     return printQueue.list();
   });
-  ipcMain.handle(apiChannels.printQueueRetry,async(_evt,id)=>{
+  handle(apiChannels.printQueueRetry,async(_evt,id)=>{
     runtime.authorize('printQueueRetry');
     if(!printQueue)throw printQueueError||new Error('Fila de impressão indisponível.');
     return printQueue.retry(String(id||''),performPrint);
   });
-  ipcMain.handle(apiChannels.printQueuePurge,()=>{
+  handle(apiChannels.printQueuePurge,()=>{
     runtime.authorize('printQueuePurge');
     if(!printQueue)throw printQueueError||new Error('Fila de impressão indisponível.');
     return printQueue.purgePrinted();
   });
-  ipcMain.handle(apiChannels.backupCreate,async()=>{
+  handle(apiChannels.backupCreate,async()=>{
     runtime.authorize('backupCreate');
     if(runtime.isRemote())throw new Error('O backup deve ser feito no computador servidor do banco.');
     const selected=await dialog.showSaveDialog(window,{title:'Salvar backup SQLite',defaultPath:'PDV-Plus-Backup.sqlite',
@@ -498,7 +511,7 @@ async function start() {
     verifyDatabase(selected.filePath);
     return {created:true,path:selected.filePath};
   });
-  ipcMain.handle(apiChannels.backupRestore,async()=>{
+  handle(apiChannels.backupRestore,async()=>{
     runtime.authorize('backupRestore');
     if(runtime.isRemote())throw new Error('Restauração disponível apenas no computador servidor.');
     if(store.listOpenSessions().length)throw new Error('Feche todos os caixas e terminais antes de restaurar o backup.');
@@ -512,6 +525,8 @@ async function start() {
   });
   window.once('ready-to-show', () => {
     window.show();
+    // O comprovante local decide o primeiro acesso; o registro da abertura nunca atrasa ou bloqueia o caixa.
+    if(process.env.PDV_TEST_SMOKE!=='1')void registration.seen();
     if(process.env.PDV_TEST_SMOKE!=='1')updaterManager.start();
   });
   const builtPage=path.join(__dirname,'../dist/index.html');

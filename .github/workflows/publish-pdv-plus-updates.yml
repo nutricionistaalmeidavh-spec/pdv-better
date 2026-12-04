@@ -39,6 +39,13 @@ jobs:
           if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "ALREADY_PUBLISHED=true" >> "$GITHUB_ENV"
           fi
+      - name: Validar prontidão do cadastro obrigatório
+        if: env.ALREADY_PUBLISHED != 'true'
+        env:
+          RELEASE_APPROVED: ${{ vars.PDV_PLUS_ALLOW_EMAIL_GATE_RELEASE }}
+        run: |
+          test "$RELEASE_APPROVED" = true || { echo "Aguarde homologação de e-mail e Windows antes da primeira publicação obrigatória."; exit 1; }
+          curl --fail --silent --show-error --max-time 10 https://pdv-artisys.sistema-artisys.workers.dev/v1/pdv-plus/ready | jq -e '.ready == true'
       - name: Baixar somente artefatos aprovados do QA Windows
         if: env.ALREADY_PUBLISHED != 'true'
         env:
@@ -73,7 +80,7 @@ jobs:
           if [[ -s "${blocks[0]}" ]]; then assets+=("${blocks[0]}"); fi
           gh release create "v$VERSION" "${assets[@]}" --repo "$GITHUB_REPOSITORY" \
             --target "$APPROVED_SHA" --title "PDV Plus v$VERSION" --latest \
-            --notes "Release Windows 10/11 aprovada pelo QA. Para clientes na v0.6.0 ou superior, a atualização será detectada e baixada automaticamente, e a instalação exige confirmação após fechar caixas. Versões 0.5.0 ou anteriores precisam instalar manualmente a v0.6.0 uma única vez. Backup SQLite automático no servidor antes de instalar."
+            --notes "Nesta versão, cada computador deve confirmar um e-mail gratuitamente antes do primeiro acesso. Os dados existentes são preservados e a primeira confirmação exige internet. Para clientes na v0.6.0 ou superior, a atualização será detectada e baixada automaticamente, e a instalação exige confirmação após fechar caixas. Versões 0.5.0 ou anteriores precisam instalar manualmente a v0.6.0 uma única vez. Backup SQLite automático no servidor antes de instalar."
           gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json url,assets
           curl --fail --silent --show-error --location --range 0-3 --output /dev/null \
             "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/PDV-Plus-Setup-$VERSION.exe"

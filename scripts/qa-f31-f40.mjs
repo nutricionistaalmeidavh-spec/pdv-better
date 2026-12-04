@@ -29,11 +29,38 @@ const stockForm=()=>page.locator('.commerce-section').filter({has:page.getByRole
 const historyPanel=()=>page.locator('.commerce-section').filter({has:page.getByRole('heading',{name:'Histórico de movimentações'})});
 const receipt=()=>page.getByRole('dialog',{name:'Comprovante não fiscal da venda'});
 async function closeShiftWithManager(amount){
-  const form=shiftPanel().locator('form');
-  for(let i=0;i<5;i++)await form.locator('input').nth(i).fill(i===0?amount:'0,00');
-  await form.getByRole('button',{name:'Revisar fechamento e solicitar gerente'}).click();
+  const form=page.locator('.commerce-section')
+    .filter({has:page.getByRole('heading',{name:'Turno aberto',exact:true})}).locator('form');
+  const fields=[
+    ['Dinheiro',amount],['Pix (confirmação manual)','0,00'],
+    ['Cartão de crédito (manual)','0,00'],['Cartão de débito (manual)','0,00'],
+    ['Cartão legado (maquininha)','0,00']
+  ];
+  const reviewButton=form.getByRole('button',{name:'Revisar fechamento e solicitar gerente'});
+  await reviewButton.waitFor({state:'visible'});
+  const counts=()=>form.locator('input').evaluateAll(inputs=>inputs.map(input=>input.value));
+  // A navegação do estoque para o caixa dispara uma leitura assíncrona do turno.
+  // Confere os inputs controlados juntos antes de clicar; um campo vazio impediria
+  // o submit pelo próprio navegador, antes que o diálogo de gerente existisse.
+  const expected=fields.map(([,value])=>value);
+  for(let attempt=0;attempt<2;attempt++){
+    for(const [label,value] of fields)await form.getByRole('textbox',{name:label+' conferido (R$)',exact:true}).fill(value);
+    if(JSON.stringify(await counts())===JSON.stringify(expected))break;
+  }
+  assert.deepEqual(await counts(),expected,'A contagem deixou de persistir ao voltar ao caixa.');
+  assert.equal(await form.evaluate(f=>f.checkValidity()),true,'A contagem ainda não está válida para revisão.');
+  await reviewButton.click();
   const review=page.getByRole('dialog',{name:'Confirmar fechamento de caixa'});
-  await review.locator('input[type="password"]').fill(password);
+  try{await review.waitFor({state:'visible',timeout:10000});}
+  catch(error){
+    const fieldsAfter=await counts().catch(()=>null);
+    throw new Error('Diálogo de fechamento não abriu. Contagem após clicar: '+JSON.stringify(fieldsAfter),{cause:error});
+  }
+  for(const [label,value] of fields){
+    const row=review.getByRole('row').filter({has:page.getByRole('cell',{name:label,exact:true})});
+    assert.equal(await row.getByRole('cell').nth(1).innerText(),value);
+  }
+  await review.getByLabel('Senha do gerente',{exact:true}).fill(password);
   await review.getByRole('button',{name:'Autorizar e fechar caixa'}).click();
   await page.getByRole('status').filter({hasText:'Fechamento autorizado.'}).waitFor();
 }
@@ -209,6 +236,8 @@ try{
   // F32: fechamento do próprio turno com contagem exata.
   await nav('Controle de caixa','Controle de caixa');
   assert.equal((await call('sessionCurrent')).expected_cash_cents,10500);
+  await page.getByRole('heading',{name:'Histórico do turno',exact:true}).waitFor();
+  await page.getByRole('cell',{name:'Sangria simulada QA',exact:true}).waitFor();
   await closeShiftWithManager('105,00');
   assert.equal(await call('sessionCurrent'),null);
   assert.match(String(await error('sessionClose',{countedCashCents:'105,00',managerApproval:{operatorId:admin.id,password}})),/caixa aberto/i);
