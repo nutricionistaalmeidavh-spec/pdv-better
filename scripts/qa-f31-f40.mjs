@@ -57,7 +57,7 @@ async function closeShiftWithManager(amount){
     throw new Error('Diálogo de fechamento não abriu. Contagem após clicar: '+JSON.stringify(fieldsAfter),{cause:error});
   }
   for(const [label,value] of fields){
-    const row=review.getByRole('row').filter({has:review.getByRole('cell',{name:label,exact:true})});
+    const row=review.getByRole('row').filter({has:page.getByRole('cell',{name:label,exact:true})});
     assert.equal(await row.getByRole('cell').nth(1).innerText(),value);
   }
   await review.getByLabel('Senha do gerente',{exact:true}).fill(password);
