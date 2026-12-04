@@ -610,7 +610,7 @@ export function createCommerce(db,{defaultTerminalId='legacy'}={}){
       ' COALESCE(SUM(CASE WHEN stock_milli<=0 THEN 1 ELSE 0 END),0) AS low_stock_count,'+
       ' COALESCE(SUM(CAST((stock_milli*cost_price_cents+500)/1000 AS INTEGER)),0) AS inventory_value_cents'+
       ' FROM products WHERE active=1');
-    const fee_breakdown=all("SELECT json_extract(j.value,'$.id') AS id,json_extract(j.value,'$.name') AS name, SUM(json_extract(j.value,'$.amount_cents')) AS total_cents, SUM(CASE WHEN json_extract(j.value,'$.passed') THEN json_extract(j.value,'$.amount_cents') ELSE 0 END) AS passed_cents FROM sales s JOIN json_each(s.fees_json) j WHERE s.status='completed' AND s.is_training=0 AND s.fee_total_cents>0 GROUP BY id,name ORDER BY name,id");
+    const fee_breakdown=all("SELECT json_extract(j.value,'$.id') AS id,json_extract(j.value,'$.name') AS name, SUM(json_extract(j.value,'$.amount_cents')) AS total_cents, SUM(CASE WHEN json_extract(j.value,'$.passed') THEN json_extract(j.value,'$.amount_cents') ELSE 0 END) AS passed_cents FROM sales s JOIN json_each(s.fees_json) j WHERE s.status='completed' AND s.is_training=0 AND s.fee_total_cents>0 GROUP BY 1,2 ORDER BY 2,1");
     return {...totals,...amounts,...stock,fee_breakdown,
       daily_sales:reportDailySales(),
       cancelled_count:row("SELECT COUNT(*) AS n FROM sales WHERE status='cancelled' AND is_training=0").n
@@ -668,7 +668,8 @@ export function createCommerce(db,{defaultTerminalId='legacy'}={}){
       const discounts=allocateDiscounts(items.map(x=>x.line_total_cents),s.discount_cents);
       const weights=items.map((x,i)=>x.line_total_cents-discounts[i]);
       const passedFees=allocateFeeCents(weights,s.fee_passed_cents||0);
-      const totalFees=allocateFeeCents(weights,s.fee_total_cents||0);
+      const absorbedFees=allocateFeeCents(weights,(s.fee_total_cents||0)-(s.fee_passed_cents||0));
+      const totalFees=passedFees.map((n,i)=>n+absorbedFees[i]);
       const methods=all('SELECT method FROM sale_payments WHERE sale_id=?',s.id);
       const defaultMethod=methods.length===1?methods[0].method:'mixed_unallocated';
       const attributes=all("SELECT x.sale_item_id,p.method,x.amount_cents FROM sale_item_payments x JOIN sale_payments p ON p.id=x.sale_payment_id WHERE x.sale_id=?",s.id);

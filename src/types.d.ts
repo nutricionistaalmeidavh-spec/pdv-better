@@ -12,7 +12,7 @@ interface PdvBridge {
   catalogExport(format:'pdf'|'csv'|'xlsx'):Promise<{cancelled:boolean;format?:string;count?:number}>;
   overview(): Promise<Record<string, any>>;
   storeProfileGet():Promise<{name:string;document:string;address:string;updated_at:string|null;pixConfig?:{type:string;key:string;name:string;city:string}|null;feePresets?:SaleFeePreset[]}>;
-  storeProfileSet(input:{name:string;document:string;address:string;pixConfig?:{type:string;key:string;name:string;city:string}|null;feePresets?:SaleFeePreset[]}):Promise<{name:string;document:string;address:string;updated_at:string;pixConfig?:{type:string;key:string;name:string;city:string}|null;feePresets?:SaleFeePreset[]}>;
+  storeProfileSet(input:{name:string;document:string;address:string;pixConfig?:{type:string;key:string;name:string;city:string}|null;feePresets?:SaleFeePreset[];expectedFeePresets?:SaleFeePreset[]}):Promise<{name:string;document:string;address:string;updated_at:string;pixConfig?:{type:string;key:string;name:string;city:string}|null;feePresets?:SaleFeePreset[]}>;
   sessionCurrent(): Promise<any>;
   sessionOpen(input: any): Promise<any>;
   sessionClose(input: any): Promise<any>;

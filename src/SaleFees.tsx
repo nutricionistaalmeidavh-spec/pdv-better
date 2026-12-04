@@ -26,7 +26,7 @@ export function FeeSettings(){
     setPresets(profile.feePresets||[]);
     throw new Error('O cadastro mudou em outro terminal. Confira e tente novamente.');
    }
-   const result=await window.pdv.storeProfileSet({name:profile.name,document:profile.document,address:profile.address,feePresets:clean});
+   const result=await window.pdv.storeProfileSet({name:profile.name,document:profile.document,address:profile.address,feePresets:clean,expectedFeePresets:presets});
    setPresets(result.feePresets||[]);setNotice('Cadastro salvo. Vendas anteriores não foram alteradas.');return true;
   }catch(e){setError(String(e?.message||e));return false;}
   finally{setBusy(false);}

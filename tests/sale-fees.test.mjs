@@ -58,3 +58,34 @@ test('taxa não repassada não modifica cobrança; treinamento não entra em rel
   assert.equal(db.report().fee_total_cents,2100);
  }finally{db.close();}
 });
+
+test('repasse concilia pagamento misto por produto, rateio e relatórios',()=>{
+ const db=openCatalog(':memory:');
+ try{
+  db.saveStoreProfile({...company,feePresets:presets});
+  const a=db.save('products',{name:'A',unit:'UN',sale_price_cents:'40,00',stock_milli:'2'});
+  const b=db.save('products',{name:'B',unit:'UN',sale_price_cents:'60,00',stock_milli:'2'});
+  db.openSession({openingCashCents:0});
+  const draft={items:[{id:a.id,quantityMilli:1000},{id:b.id,quantityMilli:1000}],fees:[{id:'ifood',passed:true}]};
+  const quote=db.quoteSale(draft);
+  assert.deepEqual(quote.lines.map(x=>x.payment_net_cents),[4840,7260]);
+  const sale=db.checkout({...draft,key:'split',fees:[{id:'ifood',passed:true,expectedCents:2100}],payments:[{method:'cash',amountCents:4840},{method:'pix',amountCents:7260}],itemPayments:[{productId:a.id,method:'cash',amountCents:4840},{productId:b.id,method:'pix',amountCents:7260}]});
+  const rows=db.reportItems().rows;
+  assert.equal(rows.reduce((n,r)=>n+r.net_cents,0),10000);
+  assert.equal(rows.reduce((n,r)=>n+r.payment_net_cents,0),12100);
+  assert.equal(rows.reduce((n,r)=>n+r.fee_total_cents,0),2100);
+  assert.equal(db.getCurrentSession().expected_cash_cents,4840);
+  assert.equal(sale.total_cents,12100);
+ }finally{db.close();}
+});
+test('edição de cadastro preserva taxas e impede sobrescrita concorrente',()=>{
+ const db=openCatalog(':memory:');
+ try{
+  db.saveStoreProfile({...company,feePresets:presets});
+  db.saveStoreProfile({...company,name:'Loja renomeada'});
+  assert.deepEqual(db.getStoreProfile().feePresets,presets);
+  db.saveStoreProfile({...company,feePresets:[presets[0]],expectedFeePresets:presets});
+  assert.throws(()=>db.saveStoreProfile({...company,feePresets:[],expectedFeePresets:presets}),/taxas mudou/);
+  assert.deepEqual(db.getStoreProfile().feePresets,[presets[0]]);
+ }finally{db.close();}
+});

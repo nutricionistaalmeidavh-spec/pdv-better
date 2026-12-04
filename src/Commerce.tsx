@@ -267,7 +267,8 @@ export function PaymentModal({cart,products,customers,role,onClose,onDone,onCust
             </select></label>}
             {selection&&calculated&&<strong>{money(calculated.amount_cents)}</strong>}
           </div>;})}
-          {selectedFees.length>0&&<div className="payment-summary"><div><small>Taxas repassadas</small><strong>{money(quote?.fee_passed_cents||0)}</strong></div><div><small>Taxas não repassadas</small><strong>{money((quote?.fee_total_cents||0)-(quote?.fee_passed_cents||0))}</strong></div><div><small>Total final do cliente</small><strong>{money(total)}</strong></div></div>}
+          {selectedFees.length>0&&!feeQuoteReady&&<p role="status">Recalculando taxas e total…</p>}
+          {selectedFees.length>0&&feeQuoteReady&&<div className="payment-summary"><div><small>Taxas repassadas</small><strong>{money(quote?.fee_passed_cents||0)}</strong></div><div><small>Taxas não repassadas</small><strong>{money((quote?.fee_total_cents||0)-(quote?.fee_passed_cents||0))}</strong></div><div><small>Total final do cliente</small><strong>{money(total)}</strong></div></div>}
         </div>
         <div className="payment-inputs"><h3>Cadastro rápido de cliente</h3>
           <p>Não encontrou o cliente? Cadastre sem perder o carrinho nem os valores informados.</p>

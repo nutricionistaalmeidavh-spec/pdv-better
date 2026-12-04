@@ -29,14 +29,19 @@ export function createStoreProfile(db){
     const pix=changePix&&input.pixConfig!==null?JSON.stringify(normalizePixConfig(input.pixConfig)):null;
     const changeFees=Object.prototype.hasOwnProperty.call(input,'feePresets');
     const fees=changeFees?JSON.stringify(normalizeFeePresets(input.feePresets)):'[]';
+    const compareFees=Object.prototype.hasOwnProperty.call(input,'expectedFeePresets');
+    if(compareFees&&!changeFees)throw new Error('Atualização de taxas inválida.');
+    const expectedFees=compareFees?JSON.stringify(normalizeFeePresets(input.expectedFeePresets)):'[]';
     const now=new Date().toISOString();
-    db.prepare(`INSERT INTO store_profile(id,name,document,address,updated_at,pix_json,fees_json)
+    const saved=db.prepare(`INSERT INTO store_profile(id,name,document,address,updated_at,pix_json,fees_json)
       VALUES(1,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET name=excluded.name,document=excluded.document,
         address=excluded.address,updated_at=excluded.updated_at,
         pix_json=CASE WHEN ? THEN excluded.pix_json ELSE store_profile.pix_json END,
-        fees_json=CASE WHEN ? THEN excluded.fees_json ELSE store_profile.fees_json END`)
-      .run(profile.name,profile.document,profile.address,now,pix,fees,changePix?1:0,changeFees?1:0);
+        fees_json=CASE WHEN ? THEN excluded.fees_json ELSE store_profile.fees_json END
+      WHERE ?=0 OR store_profile.fees_json=?`)
+      .run(profile.name,profile.document,profile.address,now,pix,fees,changePix?1:0,changeFees?1:0,compareFees?1:0,expectedFees);
+    if(saved.changes!==1)throw new Error('O cadastro de taxas mudou em outro terminal. Atualize e tente novamente.');
     return getStoreProfile();
   }
   return {getStoreProfile,saveStoreProfile};
