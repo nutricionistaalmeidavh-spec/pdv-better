@@ -38,6 +38,10 @@ Sistema de ponto de venda local da ArtiSys inspirado no PDVNexus, com contrato c
 - Pagamentos externos permanecem manuais e comprovantes seguem **não fiscais**; não há NFC-e, NF-e, CF-e ou SAT.
 - Detalhes e limites em `docs/09-caixa-rapido-p2-p3.md`.
 
+## Fluxos e QA
+
+A matriz canônica de 97 jornadas, contemplando mesas, comandas e garçom, está em [docs/qa/README.md](docs/qa/README.md), com [jornadas legíveis](docs/qa/jornadas.md) e referência a testes automatizados por fluxo. A matriz é de planejamento: não implica que todos os fluxos já estejam implementados ou testados.
+
 ## Requisitos
 Windows 10/11 x64, Node.js 22 para desenvolvimento e npm.
 
