@@ -38,6 +38,11 @@ Sistema de ponto de venda local da ArtiSys inspirado no PDVNexus, com contrato c
 - Pagamentos externos permanecem manuais e comprovantes seguem **não fiscais**; não há NFC-e, NF-e, CF-e ou SAT.
 - Detalhes e limites em `docs/09-caixa-rapido-p2-p3.md`.
 
+## Avisos da ArtiSys
+- Ícone de mensagem no topo e popup opcional no Painel, com textos publicados na Central ArtiSys sem nova versão do PDV.
+- A consulta envia somente o código do sistema e a versão. Sem internet, nada aparece e a operação segue normal.
+- Ofertas aparecem só para o Administrador, que pode desligá-las no próprio painel. O popup nunca abre na frente de caixa.
+
 ## Requisitos
 Windows 10/11 x64, Node.js 22 para desenvolvimento e npm.
 

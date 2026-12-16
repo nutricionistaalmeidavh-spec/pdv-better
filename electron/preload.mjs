@@ -1,7 +1,16 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { apiChannels } from '../shared/contract.mjs';
+import { announcementChannels } from '../shared/announcements.mjs';
 // Bridge limitada; canais importados do contrato canônico, sem SQL genérico.
 contextBridge.exposeInMainWorld('pdv', Object.freeze({
+  announcements: Object.freeze({
+    state: () => ipcRenderer.invoke(announcementChannels.state),
+    read: ids => ipcRenderer.invoke(announcementChannels.read,{ids}),
+    popupShown: id => ipcRenderer.invoke(announcementChannels.popup,{id}),
+    dismiss: id => ipcRenderer.invoke(announcementChannels.dismiss,{id}),
+    interest: id => ipcRenderer.invoke(announcementChannels.interest,{id}),
+    setOffers: enabled => ipcRenderer.invoke(announcementChannels.offers,{enabled})
+  }),
   list: (kind, search, options) => ipcRenderer.invoke(apiChannels.list, kind, search, options),
   save: (kind, input) => ipcRenderer.invoke(apiChannels.save, kind, input),
   archive: (kind, id) => ipcRenderer.invoke(apiChannels.archive, kind, id),
