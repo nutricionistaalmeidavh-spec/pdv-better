@@ -11,8 +11,8 @@ const notice=(n,kind='OFFER')=>({id:id(n),kind,title:'Aviso '+n,body:'Mensagem',
 function setup(t,{offline=false}={}){
   const dir=mkdtempSync(join(tmpdir(),'plus-avisos-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
   const ctx={time:Date.parse('2026-12-16T12:00:00Z'),requests:[],opened:[],role:'Administrador',trusted:true,handlers:new Map()};
-  ctx.service=createAnnouncementsService({product:'PDV_PLUS',productName:'PDV Plus',version:'0.6.9',endpoint:'https://central.example',
-    statePath:join(dir,'announcements.json'),now:()=>ctx.time,openExternal:async url=>{ctx.opened.push(url);},
+  ctx.service=createAnnouncementsService({product:'PDV_PLUS',productName:'PDV Plus',version:'0.6.10',endpoint:'https://central.example',
+    statePath:join(dir,'announcements.json'),countUsage:true,now:()=>ctx.time,openExternal:async url=>{ctx.opened.push(url);},
     fetchImpl:async url=>{ctx.requests.push(String(url));if(offline)throw new Error('offline');return Response.json({announcements:[notice(1),notice(2,'INFO')]});}});
   registerAnnouncementsIpc({ipcMain:{handle:(name,run)=>ctx.handlers.set(name,run)},service:ctx.service,
     isTrustedSender:()=>ctx.trusted,isManager:()=>ctx.role==='Administrador'});
@@ -24,7 +24,7 @@ test('avisos: oferta segue o perfil real do operador, não o que a tela informa'
   assert.equal((await c.call('state')).items.length,2);
   c.role='Caixa';
   assert.deepEqual((await c.call('state',{manager:true})).items.map(x=>x.id),[id(2)]);
-  assert.deepEqual(c.requests,['https://central.example/v1/announcements?product=PDV_PLUS&version=0.6.9']);
+  assert.deepEqual(c.requests,['https://central.example/v1/announcements?product=PDV_PLUS&version=0.6.10&first=1']);
 });
 test('avisos: sem login ou de outra janela, nada é entregue',async t=>{
   const c=setup(t);c.trusted=false;

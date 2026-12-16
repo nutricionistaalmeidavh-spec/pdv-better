@@ -40,7 +40,7 @@ Sistema de ponto de venda local da ArtiSys inspirado no PDVNexus, com contrato c
 
 ## Avisos da ArtiSys
 - Ícone de mensagem no topo e popup opcional no Painel, com textos publicados na Central ArtiSys sem nova versão do PDV.
-- A consulta envia somente o código do sistema e a versão. Sem internet, nada aparece e a operação segue normal.
+- A consulta envia o código do sistema, a versão e, uma vez por dia, uma marca para contar computadores por versão, sem identificar o cliente. Sem internet, nada aparece e a operação segue normal.
 - Ofertas aparecem só para o Administrador, que pode desligá-las no próprio painel. O popup nunca abre na frente de caixa.
 
 ## Requisitos
