@@ -7,3 +7,6 @@
 - Cancelamentos e treinamento não compõem os totais reais; pagamentos por item incluem o rateio do acréscimo repassado, separado do líquido de mercadorias.
 - Apenas acréscimos repassados aparecem no comprovante do cliente. O histórico e os relatórios gerenciais incluem ambos.
 - Migração v13 aditiva; SQLite local, LAN e backup existentes. Sem novos serviços ou dependências pagas.
+
+## QA de interface obrigatório
+`npm run build && npm run test:fees:e2e` abre o Electron real, utiliza SQLite temporário e registra oito cenários, nove capturas e resultado JSON em `qa-artifacts/sale-fees/`. O CI executa a jornada no Windows 2022 e 2025, tanto no código compilado quanto no instalador NSIS. A publicação automática já depende do sucesso do workflow completo. O teste também está disponível no runner Windows autogerido.

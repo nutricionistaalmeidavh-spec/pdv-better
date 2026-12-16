@@ -73,7 +73,7 @@ jobs:
           if [[ -s "${blocks[0]}" ]]; then assets+=("${blocks[0]}"); fi
           gh release create "v$VERSION" "${assets[@]}" --repo "$GITHUB_REPOSITORY" \
             --target "$APPROVED_SHA" --title "PDV Plus v$VERSION" --latest \
-            --notes "Release Windows 10/11 aprovada pelo QA. Para clientes na v0.6.0 ou superior, a atualização será detectada e baixada automaticamente, e a instalação exige confirmação após fechar caixas. Versões 0.5.0 ou anteriores precisam instalar manualmente a v0.6.0 uma única vez. Backup SQLite automático no servidor antes de instalar."
+            --notes "Release Windows 10/11 aprovada pelo QA. Novidades: mensagens da ArtiSys dentro do sistema e cadastro de taxas e juros por venda. Para clientes na v0.6.0 ou superior, a atualização será detectada e baixada automaticamente, e a instalação exige confirmação após fechar caixas. Versões 0.5.0 ou anteriores precisam instalar manualmente a v0.6.0 uma única vez. Backup SQLite automático no servidor antes de instalar."
           gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json url,assets
           curl --fail --silent --show-error --location --range 0-3 --output /dev/null \
             "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/PDV-Plus-Setup-$VERSION.exe"
