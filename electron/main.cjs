@@ -221,6 +221,22 @@ async function start() {
       verifyDatabase(backupPath);
     }
   });
+  // Avisos da ArtiSys: consulta manda só sistema e versão; o Plus não envia contagem de uso.
+  const {createAnnouncementsService,registerAnnouncementsIpc}=require('./announcements-service.cjs');
+  const announcementsOverride=String(process.env.PDV_ANNOUNCEMENTS_ENDPOINT||'').trim();
+  registerAnnouncementsIpc({
+    ipcMain,
+    isTrustedSender:event=>event.sender===window.webContents&&Boolean(runtime.currentUser()),
+    isManager:()=>runtime.currentUser()?.role==='Administrador',
+    service:createAnnouncementsService({
+      product:'PDV_PLUS',productName:'PDV Plus',
+      version:require('../package.json').version,
+      endpoint:announcementsOverride||'https://pdv-artisys.sistema-artisys.workers.dev',
+      enabled:Boolean(announcementsOverride)||(app.isPackaged&&process.env.PDV_TEST_SMOKE!=='1'),
+      statePath:path.join(folder,'announcements.json'),
+      openExternal:url=>require('electron').shell.openExternal(url)
+    })
+  });
   ipcMain.handle(apiChannels.updateStatus,()=>{
     runtime.authorize('updateStatus');
     return {...updaterManager.status(),canInstall:allowed(runtime.currentUser()?.role,'updateInstall')};

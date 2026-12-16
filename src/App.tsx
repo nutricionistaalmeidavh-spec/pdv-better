@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {Notices} from './Notices';
 import {
   LayoutDashboard, ShoppingCart, Package, Tags, Users, Truck, UserRoundCog, Building2,
   Search, Plus, Pencil, Archive, X, Check, AlertTriangle, Database, RotateCcw,
@@ -567,6 +568,7 @@ export function App({user,onLogout}:{user:{id:string;name:string;role:string};on
           <span className="status-pill"><span className="status-dot"/> {error && !editing ? 'Verificar banco' : 'Local'}</span>
           {user.role==='Administrador'&&<button type="button" className="super-tour-help" onClick={()=>{selectView('dashboard');setSetupRequest(old=>old+1);}} title="Preparação do estabelecimento"><Building2 size={16}/><span>Preparar loja</span></button>}
           <button type="button" className="super-tour-help" onClick={()=>setTourRequest(old=>old+1)} title="Rever tour guiado" aria-label="Tour guiado"><GraduationCap size={16}/><span>Tour guiado</span></button>
+          <Notices view={view} role={user.role} onError={setError}/>
           <span className="super-user" title="Operador autenticado"><UserRoundCog size={18}/><span>{user.name} · {user.role}</span></span>
           <button className="super-logout" onClick={()=>void onLogout()}>Sair</button>
         </div>
