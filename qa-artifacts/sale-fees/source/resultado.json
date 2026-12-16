@@ -1,0 +1,15 @@
+{
+  "status": "ok",
+  "checks": [
+    "T01 cadastro pela interface e persistência",
+    "T02 alternância repasse e registro, total automático e múltiplas taxas",
+    "T03 cancelar fechamento não registra cobrança nem estoque",
+    "T04 pagamento misto, centavo faltante, comprovante e caixa reais",
+    "T05 venda sem repasse, comprovante e caixa",
+    "T06 relatório visível conciliado e agrupado por plataforma",
+    "T07 edição e remoção não alteram venda histórica",
+    "T08 cancelamento restaura caixa/estoque e exclui taxas dos indicadores"
+  ],
+  "rendererErrors": [],
+  "executable": "source"
+}
