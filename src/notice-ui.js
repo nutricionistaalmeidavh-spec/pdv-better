@@ -37,8 +37,8 @@ export function createNotices({ host, bridge, manager, canPopup, onError = (_mes
   const popup = el('section', 'notice-popup');
   popup.hidden = true;
   popup.setAttribute('role', 'status');
+  // Painel e popup só entram na página enquanto abertos: fechados, não disputam busca por diálogo.
   host.append(trigger);
-  document.body.append(panel, popup);
 
   function apply(next) {
     if (stopped || !next || !Array.isArray(next.items)) return;
@@ -107,6 +107,7 @@ export function createNotices({ host, bridge, manager, canPopup, onError = (_mes
   async function openPanel() {
     closePopup();
     renderPanel();
+    document.body.append(panel);
     panel.hidden = false;
     const box = trigger.getBoundingClientRect();
     const width = panel.offsetWidth;
@@ -124,11 +125,13 @@ export function createNotices({ host, bridge, manager, canPopup, onError = (_mes
   function closePanel(returnFocus = false) {
     if (panel.hidden) return;
     panel.hidden = true;
+    panel.remove();
     trigger.setAttribute('aria-expanded', 'false');
     if (returnFocus) trigger.focus();
   }
   function closePopup() {
     popup.hidden = true;
+    popup.remove();
     popup.replaceChildren();
     popupItem = null;
   }
@@ -158,6 +161,7 @@ export function createNotices({ host, bridge, manager, canPopup, onError = (_mes
       actions,
     );
     // Não recebe foco: leitor de código de barras e teclado seguem na tela em uso.
+    document.body.append(popup);
     popup.hidden = false;
     view = { ...view, popupId: null };
     void bridge.popupShown(item.id).catch(() => {});
